@@ -1,15 +1,16 @@
 import type { CSSProperties } from "react";
-import type { SitePalette, SiteProductField } from "./siteTypes";
+import type { SiteConfig, SiteProductField } from "./siteTypes";
 
 /**
  * Variáveis CSS da paleta, aplicadas no <body>. Cobre os nomes usados pelos
- * três templates (loja, blog e planejador), então trocar a paleta em
+ * templates, então trocar a paleta em
  * src/lib/site.ts muda o site inteiro.
  */
-export const themeVars = (p: SitePalette): CSSProperties => {
+export const themeVars = ({ palette: p, style }: Pick<SiteConfig, "palette" | "style">): CSSProperties => {
   const border = `color-mix(in srgb, ${p.text} 16%, ${p.background})`;
   const vars: Record<string, string> = {
-    // loja
+    "--radius": style.radius,
+    // loja e apps de atendimento
     "--bg-main": p.background,
     "--bg-card": p.surface,
     "--bg-input": `color-mix(in srgb, ${p.surface} 85%, ${p.text})`,
@@ -30,7 +31,7 @@ export const themeVars = (p: SitePalette): CSSProperties => {
     // planejador
     "--panel-bg": `color-mix(in srgb, ${p.surface} 70%, transparent)`,
   };
-  return { ...vars, backgroundColor: p.background, color: p.text } as CSSProperties;
+  return { ...vars, backgroundColor: p.background, color: p.text, colorScheme: style.light ? "light" : "dark" } as CSSProperties;
 };
 
 /** Valor de um campo extra formatado para exibição ("250 g", "Média"). */

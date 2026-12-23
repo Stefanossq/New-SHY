@@ -7,6 +7,7 @@ import { Plus, Trash, Edit } from 'lucide-react';
 import { Product, ORDER_STATUS_LABEL, formatBRL } from '@/types';
 import styles from './page.module.css';
 import { SITE } from '@/lib/site';
+import ImageField from '@/components/ImageField';
 
 const EMPTY = { name: '', price: 0, stock: 0, description: '', category: '', imageUrl: '', attributes: {} as Record<string, string | number> };
 
@@ -73,7 +74,7 @@ export default function AdminPage() {
           <input placeholder="Preço" type="number" step="0.01" min="0.01" value={formData.price} onChange={(e) => setFormData({ ...formData, price: Number(e.target.value) })} required />
           <input placeholder="Estoque" type="number" min="0" step="1" value={formData.stock} onChange={(e) => setFormData({ ...formData, stock: Number(e.target.value) })} required />
           <input placeholder="Categoria" value={formData.category} onChange={(e) => setFormData({ ...formData, category: e.target.value })} required />
-          <input placeholder="URL da imagem" value={formData.imageUrl} onChange={(e) => setFormData({ ...formData, imageUrl: e.target.value })} />
+          <ImageField value={formData.imageUrl} onChange={(imageUrl) => setFormData((prev) => ({ ...prev, imageUrl }))} />
           {SITE.productFields.map((field) => (
             <input
               key={field.key}

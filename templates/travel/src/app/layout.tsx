@@ -6,6 +6,7 @@ import ConvexClientProvider from "./ConvexClientProvider";
 import Header from "@/components/Header";
 import { SITE } from "@/lib/site";
 import { themeVars } from "@/lib/theme";
+import { fontClass } from "@/lib/fonts";
 
 export const metadata: Metadata = {
   title: SITE.name,
@@ -20,7 +21,7 @@ export default function RootLayout({
   return (
     <ClerkProvider appearance={{ baseTheme: dark }}>
       <html lang="pt-BR">
-        <body style={themeVars(SITE.palette)}>
+        <body className={fontClass} style={themeVars(SITE)}>
           <ConvexClientProvider>
             <Header />
             <main className="main-wrapper">

@@ -1,116 +1,122 @@
-import { useCallback, useEffect, useState } from 'react';
-import { KeyRound } from 'lucide-react';
-import { APPS, type AppId, type FeatureId } from '../shared/catalog';
-import { getAiStatus, type AiStatus } from './lib/ai';
-import { GENERATOR_VERSION, planSteps, runGeneration, type GenerationResult, type Step, type WizardInput } from './lib/generate';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { KeyRound, RotateCcw } from 'lucide-react';
+import { APPS, type AppId } from '../shared/catalog';
+import { aiPlan, getAiStatus, type AiStatus } from './lib/ai';
+import { createProject, GENERATOR_VERSION, type Project, type WizardInput } from './lib/generate';
 import { isDesktop } from './lib/platform';
-import Stepper from './components/Stepper';
-import AppStep from './components/AppStep';
-import PurposeStep from './components/PurposeStep';
-import FeaturesStep from './components/FeaturesStep';
-import GeneratingStep from './components/GeneratingStep';
-import ResultStep from './components/ResultStep';
 import ApiKeyModal from './components/ApiKeyModal';
+import PlanScreen from './components/PlanScreen';
+import StartScreen from './components/StartScreen';
+import StudioScreen from './components/StudioScreen';
+import { reduceTeam, type TeamState } from './components/Team';
+import Workspace from './components/Workspace';
 
-type Screen = 'app' | 'purpose' | 'features' | 'generating' | 'result';
-const STEP_INDEX: Record<Screen, number> = { app: 0, purpose: 1, features: 2, generating: 3, result: 3 };
+type Screen = 'start' | 'plan' | 'studio' | 'workspace';
+
+const EMPTY: WizardInput = { app: 'menu', businessName: '', purpose: '', features: [], useAI: true };
 
 export default function App() {
-  const [screen, setScreen] = useState<Screen>('app');
-  const [input, setInput] = useState<WizardInput>({ app: 'store', businessName: '', purpose: '', features: ['payments'], useAI: true });
+  const [screen, setScreen] = useState<Screen>('start');
+  const [input, setInput] = useState<WizardInput>(EMPTY);
+  const [reason, setReason] = useState('');
+  const [planning, setPlanning] = useState(false);
   const [ai, setAi] = useState<AiStatus | null>(null);
-  const [steps, setSteps] = useState<Step[]>([]);
+  const [team, setTeam] = useState<TeamState>({});
+  const [progress, setProgress] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<GenerationResult | null>(null);
+  const [project, setProject] = useState<Project | null>(null);
   const [keyModal, setKeyModal] = useState(false);
+  const run = useRef<AbortController | null>(null);
 
-  const refreshAi = useCallback(() => {
-    getAiStatus().then(setAi);
-  }, []);
+  const refreshAi = useCallback(() => void getAiStatus().then(setAi), []);
   useEffect(refreshAi, [refreshAi]);
+  // Com chaves: no Chrome atual scrollTo devolve uma Promise, que o React tomaria por função de limpeza.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [screen]);
 
-  const selectApp = (app: AppId) => {
-    setInput((prev) => ({ ...prev, app, features: prev.features.filter((f) => APPS[app].features.includes(f)) }));
-    setScreen('purpose');
+  const pickApp = (app: AppId) => {
+    setInput((prev) => ({ ...prev, app, features: APPS[app].features.filter((f) => prev.features.includes(f)) }));
+    setReason('');
+    setScreen('plan');
   };
 
-  const toggleFeature = (id: FeatureId) =>
-    setInput((prev) => ({ ...prev, features: prev.features.includes(id) ? prev.features.filter((f) => f !== id) : [...prev.features, id] }));
+  const planFromIdea = async () => {
+    setPlanning(true);
+    const plan = await aiPlan(input.purpose, ai);
+    setInput((prev) => ({ ...prev, app: plan.app, features: plan.features, businessName: plan.businessName }));
+    setReason(plan.reason);
+    setPlanning(false);
+    setScreen('plan');
+  };
 
   const generate = async () => {
     if (!ai) return;
-    setScreen('generating');
+    const controller = new AbortController();
+    run.current = controller;
+    setTeam({});
+    setProgress('');
     setError(null);
-    setSteps(planSteps(input, ai));
+    setScreen('studio');
     try {
-      const r = await runGeneration(input, ai, (id, patch) => setSteps((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s))));
-      setResult(r);
-      setScreen('result');
+      const created = await createProject(
+        input,
+        ai,
+        (e) => !controller.signal.aborted && setTeam((t) => reduceTeam(t, e)),
+        (message) => !controller.signal.aborted && setProgress(message),
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      setProject(created);
+      setScreen('workspace');
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : String(err));
     }
   };
 
+  const cancel = () => {
+    run.current?.abort();
+    setScreen('plan');
+  };
+
   const restart = () => {
-    setResult(null);
-    setScreen('app');
+    if (project && !confirm('Começar outro projeto? O atual só continua com você se já tiver sido baixado.')) return;
+    run.current?.abort();
+    setProject(null);
+    setInput(EMPTY);
+    setScreen('start');
   };
 
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="sticky top-0 z-40 bg-gradient-to-b from-[#1a181d] from-60% to-transparent">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <button onClick={restart} className="flex items-center gap-3" aria-label="Gato Pingado — recomeçar">
-            <img src="/gato/logo.webp" alt="" className="h-14 w-auto" />
-            <span className="hidden text-base text-muted sm:inline">v{GENERATOR_VERSION}</span>
-          </button>
-          <div className="flex items-center gap-3 text-base">
-            {ai && (
-              <span className={`rounded-full border-2 px-3 py-1 ${ai.available ? 'border-ok/50 text-ok' : 'border-warn/50 text-warn'}`}>
-                {ai.available ? `IA ativa · ${ai.textModel}` : 'IA desligada · dados de exemplo'}
-              </span>
-            )}
-            {isDesktop() && (
-              <button onClick={() => setKeyModal(true)} className="btn-ghost !px-4 !py-2 !text-lg">
-                <KeyRound className="h-4 w-4" /> Chave Gemini
-              </button>
-            )}
-          </div>
+      <header className="mx-auto flex w-full max-w-[1320px] items-center justify-between gap-4 px-4 py-4 sm:px-8">
+        <button onClick={restart} className="flex items-center gap-3" aria-label="Gato Pingado, voltar ao início">
+          <img src="/gato/logo.webp" alt="" className="h-14 w-auto" />
+        </button>
+        <div className="flex flex-wrap items-center justify-end gap-4 text-base">
+          {ai && (
+            <span className="flex items-center gap-2 text-cream-2" title={ai.available ? `Modelo ${ai.textModel}` : ai.reason}>
+              <span className={`h-2.5 w-2.5 rounded-full ${ai.available ? 'bg-ok' : 'bg-warn'}`} />
+              {ai.available ? 'Equipe de IA pronta' : 'IA desligada, usando exemplos'}
+            </span>
+          )}
+          {isDesktop() && <button onClick={() => setKeyModal(true)} className="btn-ghost !px-4 !py-2 !text-lg"><KeyRound className="h-4 w-4" /> Chave Gemini</button>}
+          {screen !== 'start' && <button onClick={restart} className="btn-ghost !px-4 !py-2 !text-lg"><RotateCcw className="h-4 w-4" /> Novo projeto</button>}
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">
-        <Stepper current={STEP_INDEX[screen]} />
-        {screen === 'app' && <AppStep selected={input.app} onSelect={selectApp} />}
-        {screen === 'purpose' && (
-          <PurposeStep
-            app={input.app}
-            businessName={input.businessName}
-            purpose={input.purpose}
-            onChange={(patch) => setInput((prev) => ({ ...prev, ...patch }))}
-            onBack={() => setScreen('app')}
-            onNext={() => setScreen('features')}
-          />
+      <main className="mx-auto w-full max-w-[1320px] flex-1 px-4 pt-4 pb-16 sm:px-8">
+        {screen === 'start' && (
+          <StartScreen idea={input.purpose} busy={planning} onIdea={(purpose) => setInput((prev) => ({ ...prev, purpose }))} onSubmit={planFromIdea} onPick={pickApp} />
         )}
-        {screen === 'features' && (
-          <FeaturesStep
-            app={input.app}
-            features={input.features}
-            useAI={input.useAI}
-            ai={ai}
-            onToggleFeature={toggleFeature}
-            onToggleAI={(useAI) => setInput((prev) => ({ ...prev, useAI }))}
-            onBack={() => setScreen('purpose')}
-            onGenerate={generate}
-          />
+        {screen === 'plan' && (
+          <PlanScreen input={input} reason={reason} ai={ai} onChange={(patch) => setInput((prev) => ({ ...prev, ...patch }))} onApp={pickApp} onBack={() => setScreen('start')} onGenerate={generate} />
         )}
-        {screen === 'generating' && <GeneratingStep steps={steps} error={error} onBack={() => setScreen('features')} />}
-        {screen === 'result' && result && <ResultStep app={input.app} features={input.features} result={result} onRestart={restart} />}
+        {screen === 'studio' && <StudioScreen app={input.app} team={team} progress={progress} error={error} onCancel={cancel} onRetry={generate} />}
+        {screen === 'workspace' && project && ai && <Workspace initial={project} ai={ai} />}
       </main>
 
-      <footer className="py-6 text-center text-base text-muted">
-        Gato Pingado · projetos Next.js + Convex + Clerk + Stripe prontos para rodar
-      </footer>
+      <footer className="py-6 text-center text-base text-muted">Gato Pingado {GENERATOR_VERSION}. O código gerado é seu.</footer>
 
       {isDesktop() && <ApiKeyModal open={keyModal} onClose={() => setKeyModal(false)} onChanged={refreshAi} />}
     </div>

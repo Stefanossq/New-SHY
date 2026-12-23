@@ -17,7 +17,15 @@ export interface SiteCopy {
   aboutText: string;
 }
 
-/** Campo extra dos produtos (valores ficam em `product.attributes[key]`). */
+export interface SiteStyle {
+  font: string;
+  /** Raio dos cantos de botões, cartões e campos. */
+  radius: string;
+  /** Paleta clara? Define o tema dos componentes do navegador e do login. */
+  light: boolean;
+}
+
+/** Campo extra dos itens do catálogo (valores ficam em `product.attributes[key]`). */
 export interface SiteProductField {
   key: string;
   label: string;
@@ -33,8 +41,10 @@ export interface SiteConfig {
   accentColor: string;
   palette: SitePalette;
   copy: SiteCopy;
+  style: SiteStyle;
   productFields: SiteProductField[];
   features: {
     payments: boolean;
+    assistant: boolean;
   };
 }

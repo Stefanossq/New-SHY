@@ -21,8 +21,10 @@ export const SITE: SiteConfig = {
     aboutTitle: "Sobre",
     aboutText: "",
   },
+  style: { font: "moderna", radius: "12px", light: false },
   productFields: [],
   features: {
     payments: false,
+    assistant: false,
   },
 };

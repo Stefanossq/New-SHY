@@ -11,6 +11,9 @@ Gerador de apps full-stack. O cliente escolhe **qual app** quer, descreve **para
 | App | O que entrega | Pagamentos |
 |---|---|---|
 | Loja virtual | Catálogo, carrinho, pedidos, avaliações, painel admin | Checkout Stripe (cartão, Pix…), estoque reservado e liberado por webhook |
+| Cardápio e delivery | Sacola, entrega ou retirada, pedido ao vivo, painel da cozinha | Checkout Stripe ou na entrega |
+| Agendamento online | Horários livres por duração e expediente, sem conflito, agenda do dia | Checkout Stripe na reserva |
+| Serviços e orçamentos | Formulário sem cadastro e funil de clientes | — |
 | Blog de anime e games | Posts gerados por IA (Jikan, FreeToGame), chatbot, painel admin | Assinatura "Apoiador" |
 | Planejador de viagens | Roteiros dia a dia gerados por IA, salvos por usuário, chat | Plano Premium (grátis: 3 roteiros) |
 
@@ -38,11 +41,21 @@ Sem opções, ela pergunta o que falta. Com `GEMINI_API_KEY` no ambiente, usa a 
 
 Para testar a CLI daqui: `npm run build:cli && node cli/dist/bin.js --help`. Para publicar: `cd cli && npm publish` (depois do `build:cli`).
 
+## Equipe de agentes
+
+`shared/agents.ts` orquestra cinco papéis: o **estrategista** escreve o briefing; **diretor de arte**, **redator** e **curador** criam em paralelo; o **crítico** dá nota e devolve problemas a quem deve corrigir. A revisão só fica se a nota não piorar, e a falha de um agente não derruba os outros. Depois, o cliente pede ajustes em português e só os agentes necessários trabalham.
+
+Se um modelo demora ou está sobrecarregado, o reserva corre em paralelo e vale a primeira resposta (`shared/gemini.ts`).
+
+## Projetos gerados: `npm run setup`
+
+Pergunta as chaves, cria o JWT template no Clerk, configura e publica o Convex e insere o catálogo. `npm run setup -- --admin voce@email.com` libera o painel.
+
 ## Personalização pela IA
 
 A IA devolve JSON num formato fixo e **toda resposta passa por validação com zod** (`shared/content.ts`):
 
-- **Paleta**: 6 cores `#RRGGBB`, fundo escuro e contrastes mínimos (WCAG) verificados em código. Paleta ilegível é rejeitada.
+- **Paleta**: 6 cores `#RRGGBB`, fundo claro ou escuro conforme o template, e contrastes mínimos (WCAG) verificados em código. Paleta ilegível é rejeitada.
 - **Textos**: título, subtítulo, botão e seção "sobre" da página inicial.
 - **Campos do schema** (loja): até 3 campos extras por produto escolhidos para o negócio (ex.: "Torra" e "Peso" em g). Viram `attributes` na tabela `products` do Convex e aparecem na página do produto e no painel admin.
 
@@ -76,8 +89,10 @@ src/           Interface (React + Tailwind)
 server/        Servidor web (Express): endpoints de geração, a chave fica aqui
 src-tauri/     App desktop (Rust): cofre da chave, chamadas Gemini, gravar pasta
 templates/     Fonte única dos projetos gerados
-  _shared/       arquivos comuns aos três apps
-  store/ blog/ travel/
+  _shared/       arquivos comuns a todos os apps
+  _modern/       base visual e catálogo de menu, booking e services
+  _upload/       envio de imagens pelo painel
+  store/ menu/ booking/ services/ blog/ travel/
   _features/payments/   camadas aplicadas quando o cliente escolhe pagamentos
 scripts/       verify-templates.ts: gera, instala e compila cada variação
 tests/         testes (Vitest)
@@ -90,7 +105,7 @@ Os templates são lidos de `templates/` no build: não existe cópia deles no c�
 ```bash
 npm run typecheck          # TypeScript do gerador
 npm test                   # testes do compositor e da validação
-npm run verify:templates   # gera os 6 projetos (3 apps × com/sem pagamento) como .zip,
+npm run verify:templates   # gera os 12 projetos (6 apps × com/sem recursos) como .zip,
                            # descompacta, instala, publica num Convex local e roda tsc
 npm run verify:templates -- --build   # também roda next build
 ```

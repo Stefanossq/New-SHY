@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
 import "./globals.css";
 import ConvexClientProvider from "./ConvexClientProvider";
 import { ClerkProvider, SignInButton, SignedIn, SignedOut, UserButton } from "@clerk/nextjs";
@@ -8,8 +7,7 @@ import WelcomeChatBot from "@/components/WelcomeChatBot";
 import Link from "next/link";
 import { SITE } from "@/lib/site";
 import { themeVars } from "@/lib/theme";
-
-const inter = Inter({ subsets: ["latin"] });
+import { fontClass } from "@/lib/fonts";
 
 export const metadata: Metadata = {
   title: SITE.name,
@@ -24,7 +22,7 @@ export default function RootLayout({
   return (
     <ClerkProvider appearance={{ baseTheme: dark }}>
       <html lang="pt-BR">
-        <body className={inter.className} style={themeVars(SITE.palette)}>
+        <body className={fontClass} style={themeVars(SITE)}>
           <ConvexClientProvider>
             <header className="container" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '20px 0', borderBottom: '1px solid var(--border-color)', marginBottom: '20px' }}>
                 <Link href="/" style={{ fontSize: '1.2rem', fontWeight: 'bold', color: 'var(--color-accent)' }}>

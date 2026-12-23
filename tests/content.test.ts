@@ -3,16 +3,18 @@ import {
   AiValidationError,
   DEFAULT_PALETTE,
   InputError,
-  PaletteSchema,
   contrast,
   generateValidated,
   normalizeRequest,
+  paletteSchemaFor,
   parseBrand,
   parseCatalog,
   parseModelJson,
   placeholderSvg,
+  repairPalette,
   sampleBrand,
 } from '../shared/content';
+import { APPS, type AppId } from '../shared/catalog';
 import { buildTree } from '../src/lib/fileTree';
 
 const req = { app: 'store' as const, businessName: '', purpose: 'Loja de cafés especiais.' };
@@ -67,6 +69,11 @@ describe('parseBrand', () => {
   it('rejeita fundo claro (os templates são de tema escuro)', () => {
     expect(issuesOf({ background: '#ffffff', text: '#111111' })).toContain('fundo precisa ser escuro');
   });
+  it('aceita fundo claro onde o template permite, mas não tom médio', () => {
+    const light = { background: '#fffaf3', surface: '#ffffff', text: '#2a1a12', muted: '#75594a', accent: '#c2410c', accentText: '#ffffff' };
+    expect(parseBrand({ ...goodBrand(), palette: light }, { ...req, app: 'menu' }).palette.background).toBe('#fffaf3');
+    expect(() => parseBrand({ ...goodBrand(), palette: { ...light, background: '#b08d6a', text: '#000000' } }, { ...req, app: 'menu' })).toThrow('bem claro ou bem escuro');
+  });
   it('rejeita textos faltando', () => {
     const bad = goodBrand() as any;
     delete bad.copy.heroTitle;
@@ -74,9 +81,19 @@ describe('parseBrand', () => {
   });
 });
 
+describe('repairPalette', () => {
+  it('ajusta texto do botão e secundário, sem tocar nas cores da marca', () => {
+    const p = { background: '#fffaf3', surface: '#ffffff', text: '#2a1a12', muted: '#c9b8aa', accent: '#e2571e', accentText: '#ffffff' };
+    const fixed = repairPalette(p) as typeof p;
+    expect(paletteSchemaFor('both').safeParse(p).success).toBe(false);
+    expect(paletteSchemaFor('both').safeParse(fixed).success).toBe(true);
+    expect(fixed).toMatchObject({ background: p.background, text: p.text, accent: p.accent });
+  });
+});
+
 describe('paletas padrão', () => {
-  it.each(Object.entries(DEFAULT_PALETTE))('%s passa nas regras de contraste', (_, palette) => {
-    expect(PaletteSchema.safeParse(palette).success).toBe(true);
+  it.each(Object.entries(DEFAULT_PALETTE))('%s passa nas regras de contraste', (app, palette) => {
+    expect(paletteSchemaFor(APPS[app as AppId].themes).safeParse(palette).success).toBe(true);
   });
   it('contraste segue a fórmula WCAG', () => {
     expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 0);

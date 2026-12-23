@@ -20,7 +20,8 @@ import { loadTemplateSource } from './templateSource';
 const args = process.argv.slice(2);
 const onlyApp = args.includes('--app') ? (args[args.indexOf('--app') + 1] as AppId) : undefined;
 const runBuild = args.includes('--build');
-const outRoot = path.resolve(import.meta.dirname, '..', '.verify');
+/** VERIFY_DIR permite usar outro disco: cada projeto instalado ocupa centenas de MB. */
+const outRoot = path.resolve(process.env.VERIFY_DIR ?? path.join(import.meta.dirname, '..', '.verify'));
 const version = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '..', 'package.json'), 'utf8')).version;
 
 const run = (cmd: string, cwd: string, env: NodeJS.ProcessEnv = {}) => {
@@ -44,14 +45,14 @@ const failures: string[] = [];
 
 for (const app of APP_LIST) {
   if (onlyApp && app.id !== onlyApp) continue;
-  const variants: FeatureId[][] = [[], ...app.features.map((f) => [f])];
+  const variants: FeatureId[][] = [[], app.features];
   for (const features of variants) {
-    const name = `${app.id}${features.length ? '-' + features.join('-') : ''}`;
+    const name = `${app.id}${features.length ? '-completo' : ''}`;
     const dir = path.join(outRoot, name);
     console.log(`\n=== ${name}`);
     try {
       const brand = fixtureBrand(app.id);
-      const catalog = app.generatesProducts ? fixtureCatalog() : undefined;
+      const catalog = app.catalog ? fixtureCatalog(app.id) : undefined;
       const files = compose(
         {
           app: app.id,
@@ -98,7 +99,7 @@ for (const app of APP_LIST) {
         run(`npx convex env set ${key} ${value}`, dir, convexEnv);
       }
       run('npx convex dev --once --typecheck enable', dir, convexEnv);
-      if (app.generatesProducts) run('npx convex run products:seed', dir, convexEnv);
+      if (app.catalog) run(`npx convex run ${app.catalog.seed}`, dir, convexEnv);
       run('npx tsc --noEmit', dir);
       if (runBuild) {
         run('npx next build', dir, {

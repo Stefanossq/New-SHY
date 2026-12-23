@@ -34,6 +34,13 @@ describe('create-gato-pingado', () => {
     expect(fs.existsSync(path.join(dir, 'src', 'app', 'favicon.ico'))).toBe(true);
   });
 
+  it('escolhe o app pela descrição quando --app não vem', async () => {
+    const dir = path.join(tmp, 'pizzaria');
+    const result = await run({ dir, purpose: 'Pizzaria com delivery no centro de Santa Maria.', assistant: true, ai: false, images: false, yes: true }, {}, templates);
+    expect(result.app).toBe('menu');
+    expect(fs.existsSync(path.join(dir, 'convex', 'assistant.ts'))).toBe(true);
+  });
+
   it('não escreve por cima de uma pasta com arquivos', async () => {
     const dir = path.join(tmp, 'ocupada');
     fs.mkdirSync(dir);

@@ -1,17 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { APP_LIST, envFor } from '../shared/catalog';
+import { APP_LIST, envFor, type FeatureId } from '../shared/catalog';
 import { compose, slugify, type ComposeInput } from '../shared/compose';
 import { placeholderSvg, sampleBrand, sampleCatalog } from '../shared/content';
 import { buildZipBytes, readZip } from '../shared/zip';
 import { fixtureBrand, fixtureCatalog } from '../scripts/fixtures';
 import { loadTemplateSource } from '../scripts/templateSource';
 import { TEMPLATE_SOURCE } from '../src/lib/templates';
+import { sampleStudio } from '../shared/agents';
+import { previewHtml } from '../src/lib/preview';
+import type { Project } from '../src/lib/generate';
 
 const source = loadTemplateSource();
 
 const inputFor = (app: ComposeInput['app'], features: ComposeInput['features']): ComposeInput => {
   const brand = sampleBrand({ app, businessName: 'Café do Sul', purpose: 'Loja de cafés especiais do Rio Grande do Sul.' });
-  const { products } = sampleCatalog();
+  const { products } = sampleCatalog(app);
   return {
     app,
     features,
@@ -31,10 +34,11 @@ describe('fonte dos templates', () => {
   });
 });
 
-describe.each(APP_LIST.flatMap((app) => [[app.id, []], [app.id, ['payments']]] as const))('compose(%s, %j)', (app, features) => {
+describe.each(APP_LIST.flatMap((app): [ComposeInput['app'], FeatureId[]][] => [[app.id, []], [app.id, app.features]]))('compose(%s, %j)', (app, features) => {
   const files = compose(inputFor(app, [...features]), source);
   const pkg = JSON.parse(files['package.json'] as string);
-  const payments = (features as readonly string[]).includes('payments');
+  const payments = features.includes('payments');
+  const assistant = features.includes('assistant');
 
   it('não vaza pastas internas dos templates', () => {
     expect(Object.keys(files).some((p) => p.startsWith('_') || p.includes('_features') || p.includes('_shared'))).toBe(false);
@@ -52,6 +56,18 @@ describe.each(APP_LIST.flatMap((app) => [[app.id, []], [app.id, ['payments']]] a
     expect('convex/stripe.ts' in files).toBe(payments);
     expect('convex/http.ts' in files).toBe(payments);
     expect(files['src/lib/site.ts']).toContain(`payments: ${payments}`);
+  });
+
+  it('inclui o atendente com IA somente quando escolhido', () => {
+    expect('convex/assistant.ts' in files).toBe(assistant);
+    expect(files['src/lib/site.ts']).toContain(`assistant: ${assistant}`);
+    expect((files['shy.json'] as string).includes('GEMINI_API_KEY')).toBe(assistant || app === 'blog' || app === 'travel');
+  });
+
+  it('traz a configuração guiada', () => {
+    expect(files).toHaveProperty(['scripts/setup.mjs']);
+    expect(pkg.scripts).toMatchObject({ setup: 'node scripts/setup.mjs' });
+    expect(files['src/lib/fonts.ts']).toContain('next/font/google');
   });
 
   it('documenta todas as variáveis de ambiente necessárias', () => {
@@ -103,11 +119,24 @@ describe('personalização da IA', () => {
   it('os templates usam a paleta e os textos (nada fixo no lugar)', () => {
     for (const app of APP_LIST) {
       const f = compose({ ...inputFor(app.id, []), brand: fixtureBrand(app.id) }, source);
-      expect(f['src/app/layout.tsx'] as string, app.id).toContain('themeVars(SITE.palette)');
-      expect(f['src/app/page.tsx'] as string, app.id).toContain('SITE.copy.heroTitle');
+      expect(f['src/app/layout.tsx'] as string, app.id).toContain('themeVars(SITE)');
+      const pages = `${f['src/app/page.tsx']}${f['src/components/Hero.tsx'] ?? ''}`;
+      expect(pages, app.id).toContain('SITE.copy.heroTitle');
       expect(f).toHaveProperty(['src/lib/theme.ts']);
       expect(f).toHaveProperty(['src/lib/siteTypes.ts']);
     }
+  });
+});
+
+describe('prévia', () => {
+  it.each(APP_LIST.map((a) => a.id))('%s mostra a marca e neutraliza HTML vindo da IA', (app) => {
+    const studio = sampleStudio({ app, businessName: 'Teste', purpose: 'Projeto de teste da prévia.' });
+    studio.brand.copy.heroTitle = '<script>alert(1)</script>';
+    const project: Project = { input: { app, businessName: '', purpose: 'Projeto de teste da prévia.', features: [], useAI: false }, studio, photos: {}, contentSource: 'sample', warnings: [] };
+    const html = previewHtml(project);
+    expect(html).toContain('Teste');
+    expect(html).not.toContain('<script>alert(1)');
+    expect(html).toContain(studio.brand.palette.accent);
   });
 });
 

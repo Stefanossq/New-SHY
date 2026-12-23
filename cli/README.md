@@ -17,6 +17,9 @@ npx create-gato-pingado
 | `--app` | O que entrega |
 |---|---|
 | `store` | Loja virtual: catálogo, carrinho, pedidos, avaliações, painel admin |
+| `menu` | Cardápio e delivery: sacola, pedido ao vivo, painel da cozinha |
+| `booking` | Agendamento: horários livres por duração e expediente, sem conflito |
+| `services` | Serviços e orçamentos: formulário sem cadastro e funil de clientes |
 | `blog` | Blog de anime e games com posts gerados por IA |
 | `travel` | Planejador de viagens com roteiros gerados por IA |
 
@@ -39,10 +42,11 @@ Opcional: `GEMINI_MODEL` (texto) e `GEMINI_IMAGE_MODEL` (fotos, com `--images`).
 ## Opções
 
 ```
---app <store|blog|travel>   qual app gerar
+--app <modelo>              store, menu, booking, services, blog ou travel (sem ele, a descrição decide)
 --name <nome>               nome do negócio (opcional)
 --purpose <texto>           para que serve o app
 --payments                  incluir pagamentos com Stripe
+--assistant                 incluir atendente com IA (menu, booking, services)
 --no-ai                     não usar IA
 --images                    gerar fotos dos produtos com IA
 -y, --yes                   não perguntar nada

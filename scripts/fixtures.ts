@@ -3,7 +3,7 @@
  * passando pela mesma validação zod. Usado pela verificação do CI e pelos testes,
  * para que os caminhos personalizados pela IA também sejam compilados e testados.
  */
-import type { AppId } from '../shared/catalog';
+import { APPS, type AppId } from '../shared/catalog';
 import { parseBrand, parseCatalog, sampleBrand, type Brand, type Catalog } from '../shared/content';
 
 export const fixtureBrand = (app: AppId, businessName = 'Loja Teste'): Brand => {
@@ -24,14 +24,16 @@ export const fixtureBrand = (app: AppId, businessName = 'Loja Teste'): Brand => 
   );
 };
 
-export const fixtureCatalog = (): Catalog =>
-  parseCatalog({
+export const fixtureCatalog = (app: AppId = 'store'): Catalog => {
+  const duration = APPS[app].catalog?.withDuration ? { durationMinutes: 45 } : {};
+  return parseCatalog({
     fields: [
       { key: 'torra', label: 'Torra', type: 'text' },
       { key: 'pesoGramas', label: 'Peso', type: 'number', unit: 'g' },
     ],
     products: [
-      { name: 'Café Bourbon Amarelo', price: 42.9, description: 'Notas de mel.', category: 'Grãos', stock: 20, attributes: [{ key: 'torra', value: 'Média' }, { key: 'pesoGramas', value: '250' }] },
-      { name: 'Café Catuaí Fermentado', price: 48.5, description: 'Notas de chocolate.', category: 'Grãos', stock: 12, attributes: [{ key: 'torra', value: 'Escura' }, { key: 'pesoGramas', value: '500' }] },
+      { name: 'Café Bourbon Amarelo', price: 42.9, description: 'Notas de mel.', category: 'Grãos', stock: 20, ...duration, attributes: [{ key: 'torra', value: 'Média' }, { key: 'pesoGramas', value: '250' }] },
+      { name: 'Café Catuaí Fermentado', price: 48.5, description: 'Notas de chocolate.', category: 'Grãos', stock: 12, ...duration, attributes: [{ key: 'torra', value: 'Escura' }, { key: 'pesoGramas', value: '500' }] },
     ],
   });
+};

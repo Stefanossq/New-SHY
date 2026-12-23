@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
 import "./globals.css";
 import { CartProvider } from "@/context/CartContext";
 import Header from "@/components/Header";
@@ -12,8 +11,7 @@ import { ToasterProvider } from "@/context/ToasterContext";
 import Toaster from "@/components/Toaster";
 import { SITE } from "@/lib/site";
 import { themeVars } from "@/lib/theme";
-
-const inter = Inter({ subsets: ["latin"] });
+import { fontClass } from "@/lib/fonts";
 
 export const metadata: Metadata = {
   title: SITE.name,
@@ -24,7 +22,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <ClerkProvider localization={ptBR} appearance={{ baseTheme: dark }}>
       <html lang="pt-BR">
-        <body className={inter.className} style={themeVars(SITE.palette)}>
+        <body className={fontClass} style={themeVars(SITE)}>
           <ConvexClientProvider>
             <ToasterProvider>
               <CartProvider>

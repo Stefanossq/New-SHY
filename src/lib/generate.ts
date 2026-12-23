@@ -1,20 +1,13 @@
 /**
- * Fluxo de geração. Cada etapa reporta o que realmente está acontecendo;
- * quando a IA falha, a etapa vira aviso e o projeto usa dados de exemplo — nunca finge sucesso.
+ * Um projeto na interface: o que o cliente pediu + o que a equipe criou + as imagens.
+ * Os arquivos são sempre derivados disso por `projectFiles`, então prévia, edição e zip nunca divergem.
  */
 import { APPS, type AppId, type FeatureId } from '../../shared/catalog';
+import { sampleStudio, type AgentEvent, type Studio } from '../../shared/agents';
 import { compose, slugify, type FileMap, type ProductImage } from '../../shared/compose';
 import { extFromMime } from '../../shared/api';
-import {
-  normalizeRequest,
-  placeholderSvg,
-  sampleBrand,
-  sampleCatalog,
-  type Brand,
-  type Product,
-  type ProductField,
-} from '../../shared/content';
-import { aiBrand, aiCatalog, aiImage, type AiStatus } from './ai';
+import { normalizeRequest, placeholderSvg, type Brand, type GenerationRequest, type Product } from '../../shared/content';
+import { aiImage, aiRefine, aiStudio, type AiStatus } from './ai';
 import { TEMPLATE_SOURCE } from './templates';
 
 export const GENERATOR_VERSION: string = __APP_VERSION__;
@@ -27,132 +20,105 @@ export interface WizardInput {
   useAI: boolean;
 }
 
-export type StepStatus = 'pending' | 'running' | 'done' | 'warning' | 'skipped';
-export interface Step {
-  id: string;
-  label: string;
-  status: StepStatus;
-  detail?: string;
-}
-
-export interface GenerationResult {
-  files: FileMap;
-  slug: string;
-  brand: Brand;
-  products: Product[];
-  fields: ProductField[];
-  images: { url: string; isPlaceholder: boolean }[];
+export interface Project {
+  input: WizardInput;
+  studio: Studio;
+  /** Fotos feitas pela IA, pelo nome do item. Quem não tem foto usa uma imagem provisória. */
+  photos: Record<string, { base64: string; mimeType: string }>;
   contentSource: 'ai' | 'sample';
   warnings: string[];
 }
 
-const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const requestOf = (input: WizardInput): GenerationRequest => normalizeRequest(input);
 
-export const planSteps = (input: WizardInput, ai: AiStatus): Step[] => {
-  const app = APPS[input.app];
-  const useAI = input.useAI && ai.available;
-  const steps: Step[] = [{ id: 'brand', label: useAI ? 'Criando nome, paleta e textos com IA' : 'Preparando identidade (dados de exemplo)', status: 'pending' }];
-  if (app.generatesProducts) {
-    steps.push({ id: 'products', label: useAI ? 'Gerando catálogo e campos dos produtos com IA' : 'Preparando produtos de exemplo', status: 'pending' });
-    steps.push({ id: 'images', label: useAI && ai.images ? 'Gerando fotos dos produtos com IA' : 'Criando imagens provisórias', status: 'pending' });
-  }
-  steps.push({ id: 'compose', label: 'Montando o projeto (templates + recursos escolhidos)', status: 'pending' });
-  return steps;
+const imageOf = (project: Project, product: Product): ProductImage => {
+  const photo = project.photos[product.name];
+  if (photo) return { ext: extFromMime(photo.mimeType), content: { base64: photo.base64 } };
+  const { accent, surface } = project.studio.brand.palette;
+  return { ext: 'svg', content: placeholderSvg(product.name, accent, surface) };
 };
 
-export const runGeneration = async (
-  input: WizardInput,
-  ai: AiStatus,
-  onStep: (id: string, patch: Partial<Step>) => void,
-): Promise<GenerationResult> => {
-  const app = APPS[input.app];
-  const request = normalizeRequest({ app: input.app, businessName: input.businessName, purpose: input.purpose });
-  const useAI = input.useAI && ai.available;
-  const warnings: string[] = [];
-  let usedSample = !useAI;
+/** URL da imagem de um item para mostrar no navegador. */
+export const imageUrl = (project: Project, product: Product): string => {
+  const photo = project.photos[product.name];
+  if (photo) return `data:${photo.mimeType};base64,${photo.base64}`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(imageOf(project, product).content as string)}`;
+};
 
-  // 1. Marca
-  onStep('brand', { status: 'running' });
-  let brand = sampleBrand(request);
-  if (useAI) {
-    try {
-      brand = await aiBrand(request);
-      onStep('brand', { status: 'done', detail: `${brand.name} — ${brand.tagline}` });
-    } catch (err) {
-      usedSample = true;
-      warnings.push(`Identidade: a IA falhou (${errorText(err)}); usei dados de exemplo.`);
-      onStep('brand', { status: 'warning', detail: 'IA indisponível, usei dados de exemplo' });
-    }
-  } else {
-    onStep('brand', { status: 'done', detail: brand.name });
-  }
+export const projectSlug = (project: Project) => slugify(project.studio.brand.name, APPS[project.input.app].defaultSlug);
 
-  // 2. Produtos e imagens (só loja)
-  let products: Product[] = [];
-  let fields: ProductField[] = [];
-  const images: ProductImage[] = [];
-  const previews: GenerationResult['images'] = [];
-  if (app.generatesProducts) {
-    onStep('products', { status: 'running' });
-    ({ products, fields } = sampleCatalog());
-    if (useAI) {
-      try {
-        ({ products, fields } = await aiCatalog(request));
-        const extra = fields.length ? ` · campos: ${fields.map((f) => f.label).join(', ')}` : '';
-        onStep('products', { status: 'done', detail: `${products.length} produtos${extra}` });
-      } catch (err) {
-        usedSample = true;
-        warnings.push(`Produtos: a IA falhou (${errorText(err)}); usei produtos de exemplo.`);
-        onStep('products', { status: 'warning', detail: 'IA indisponível, usei produtos de exemplo' });
-      }
-    } else {
-      onStep('products', { status: 'done', detail: `${products.length} produtos de exemplo` });
-    }
-
-    onStep('images', { status: 'running' });
-    let failed = 0;
-    for (const [i, product] of products.entries()) {
-      onStep('images', { detail: `Imagem ${i + 1} de ${products.length}` });
-      if (useAI && ai.images) {
-        try {
-          const img = await aiImage(product, brand);
-          images.push({ ext: extFromMime(img.mimeType), content: { base64: img.base64 } });
-          previews.push({ url: `data:${img.mimeType};base64,${img.base64}`, isPlaceholder: false });
-          continue;
-        } catch (err) {
-          failed++;
-          if (failed === 1) warnings.push(`Imagens: a IA falhou (${errorText(err)}); usei imagens provisórias.`);
-        }
-      }
-      const svg = placeholderSvg(product.name, brand.palette.accent, brand.palette.surface);
-      images.push({ ext: 'svg', content: svg });
-      previews.push({ url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`, isPlaceholder: true });
-    }
-    const real = previews.filter((p) => !p.isPlaceholder).length;
-    onStep('images', {
-      status: useAI && ai.images && failed > 0 ? 'warning' : 'done',
-      detail: real > 0 ? `${real} fotos geradas, ${previews.length - real} provisórias` : `${previews.length} imagens provisórias (substitua pelo painel admin)`,
-    });
-  }
-
-  // 3. Composição
-  onStep('compose', { status: 'running' });
-  const slug = slugify(brand.name, app.defaultSlug);
-  const files = compose(
+export const projectFiles = (project: Project): FileMap => {
+  const { studio, input } = project;
+  return compose(
     {
       app: input.app,
       features: input.features,
-      slug,
-      brand,
-      products: app.generatesProducts ? products : undefined,
-      productFields: app.generatesProducts ? fields : undefined,
-      productImages: app.generatesProducts ? images : undefined,
-      contentSource: usedSample ? 'sample' : 'ai',
+      slug: projectSlug(project),
+      brand: studio.brand,
+      products: studio.catalog?.products,
+      productFields: studio.catalog?.fields,
+      productImages: studio.catalog?.products.map((p) => imageOf(project, p)),
+      contentSource: project.contentSource,
       generatorVersion: GENERATOR_VERSION,
     },
     TEMPLATE_SOURCE,
   );
-  onStep('compose', { status: 'done', detail: `${Object.keys(files).length} arquivos` });
-
-  return { files, slug, brand, products, fields, images: previews, contentSource: usedSample ? 'sample' : 'ai', warnings };
 };
+
+/** Fotografa os itens que ainda não têm foto, dois por vez. */
+const takePhotos = async (project: Project, ai: AiStatus, onProgress: (message: string) => void): Promise<Project> => {
+  const products = project.studio.catalog?.products ?? [];
+  const missing = products.filter((p) => !project.photos[p.name]);
+  if (!ai.images || !missing.length) return project;
+  const photos = { ...project.photos };
+  let done = 0;
+  let failure = '';
+  const queue = [...missing];
+  const worker = async () => {
+    for (let p = queue.shift(); p; p = queue.shift()) {
+      onProgress(`Fotografando ${++done} de ${missing.length}: ${p.name}`);
+      try {
+        photos[p.name] = await aiImage(p, project.studio.brand, project.input.app);
+      } catch (err) {
+        failure ||= err instanceof Error ? err.message : String(err);
+      }
+    }
+  };
+  await Promise.all([worker(), worker()]);
+  return { ...project, photos, warnings: failure ? [...project.warnings, `Fotos: ${failure}; usei imagens provisórias.`] : project.warnings };
+};
+
+export const createProject = async (
+  input: WizardInput,
+  ai: AiStatus,
+  emit: (e: AgentEvent) => void,
+  onProgress: (message: string) => void,
+  signal?: AbortSignal,
+): Promise<Project> => {
+  const request = requestOf(input);
+  if (!input.useAI || !ai.available) {
+    return { input, studio: sampleStudio(request), photos: {}, contentSource: 'sample', warnings: [] };
+  }
+  const { failed, warnings, ...studio } = await aiStudio(request, emit, signal);
+  const usedSample = failed.some((a) => a !== 'critic' && a !== 'strategist');
+  return takePhotos({ input, studio, photos: {}, contentSource: usedSample ? 'sample' : 'ai', warnings }, ai, onProgress);
+};
+
+export const refineProject = async (
+  project: Project,
+  instruction: string,
+  ai: AiStatus,
+  emit: (e: AgentEvent) => void,
+  onProgress: (message: string) => void,
+): Promise<{ project: Project; reply: string; changed: boolean }> => {
+  const { reply, changed, failed: _failed, warnings: _warnings, ...studio } = await aiRefine(requestOf(project.input), project.studio, instruction, emit);
+  const renamed = studio.brand.name !== project.studio.brand.name;
+  const next = await takePhotos({ ...project, studio }, ai, onProgress);
+  return { project: next, reply, changed: changed.length > 0 || renamed };
+};
+
+/** Edição manual da marca (sem IA). A nota do crítico deixa de valer. */
+export const editBrand = (project: Project, patch: Partial<Brand>): Project => ({
+  ...project,
+  studio: { ...project.studio, brand: { ...project.studio.brand, ...patch }, review: undefined },
+});

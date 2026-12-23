@@ -11,11 +11,12 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline/promises';
-import { APPS, APP_LIST, envFor, type AppId, type FeatureId } from '../../shared/catalog';
+import { APPS, APP_LIST, FEATURES, type AppId } from '../../shared/catalog';
 import { compose, slugify, type FileMap, type ProductImage } from '../../shared/compose';
 import { DEFAULT_IMAGE_MODEL, DEFAULT_TEXT_MODEL } from '../../shared/config';
 import { extFromMime } from '../../shared/api';
-import { InputError, normalizeRequest, placeholderSvg, sampleBrand, sampleCatalog, type Brand, type Catalog } from '../../shared/content';
+import { InputError, normalizeRequest, placeholderSvg, type Brand, type Catalog } from '../../shared/content';
+import { AGENTS, guessPlan, overallScore, planProject, runStudio, sampleStudio, type Llm, type Studio } from '../../shared/agents';
 import * as gemini from '../../shared/gemini';
 
 declare const __CLI_VERSION__: string;
@@ -28,10 +29,12 @@ Uso:
   npx create-gato-pingado [pasta] [opções]
 
 Opções:
-  --app <store|blog|travel>   qual app gerar (loja, blog ou planejador de viagens)
+${APP_LIST.map((a, i) => `  ${i ? '                    ' : '--app <modelo>      '}        ${a.id.padEnd(9)} ${a.name}`).join('\n')}
+                              (sem --app, ele é escolhido pela sua descrição)
   --name <nome>               nome do negócio (opcional; a IA sugere um)
   --purpose <texto>           para que serve o app, o negócio e o público
   --payments                  incluir pagamentos com Stripe
+  --assistant                 incluir atendente com IA no site (menu, booking e services)
   --no-ai                     não usar IA (dados de exemplo)
   --images                    gerar fotos dos produtos com IA (custa mais cota)
   -y, --yes                   não perguntar nada; usa os padrões para o que faltar
@@ -51,6 +54,7 @@ export interface CliOptions {
   name?: string;
   purpose?: string;
   payments?: boolean;
+  assistant?: boolean;
   ai: boolean;
   images: boolean;
   yes: boolean;
@@ -65,6 +69,7 @@ export const parseCli = (argv: string[]): CliOptions | 'help' | 'version' => {
       name: { type: 'string' },
       purpose: { type: 'string' },
       payments: { type: 'boolean' },
+      assistant: { type: 'boolean' },
       'no-ai': { type: 'boolean' },
       images: { type: 'boolean' },
       yes: { type: 'boolean', short: 'y' },
@@ -74,13 +79,14 @@ export const parseCli = (argv: string[]): CliOptions | 'help' | 'version' => {
   });
   if (values.help) return 'help';
   if (values.version) return 'version';
-  if (values.app && !APPS[values.app as AppId]) throw new InputError(`App desconhecido: ${values.app}. Use store, blog ou travel.`);
+  if (values.app && !Object.hasOwn(APPS, values.app)) throw new InputError(`App desconhecido: ${values.app}. Use um destes: ${Object.keys(APPS).join(', ')}.`);
   return {
     dir: positionals[0],
     app: values.app as AppId | undefined,
     name: values.name,
     purpose: values.purpose,
     payments: values.payments,
+    assistant: values.assistant,
     ai: !values['no-ai'],
     images: Boolean(values.images),
     yes: Boolean(values.yes),
@@ -93,17 +99,19 @@ const fillInteractively = async (opts: CliOptions): Promise<CliOptions> => {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
     const filled = { ...opts };
+    if (!filled.purpose) filled.purpose = (await rl.question(`Conte a sua ideia (${APPS[filled.app ?? 'menu'].purposePlaceholder})\n> `)).trim();
     if (!filled.app) {
+      const guess = guessPlan(filled.purpose);
       out('Qual app você quer?');
       APP_LIST.forEach((a, i) => out(`  ${i + 1}) ${a.name} — ${a.tagline}`));
-      const answer = (await rl.question('Número [1]: ')).trim() || '1';
-      filled.app = APP_LIST[Number(answer) - 1]?.id ?? (APPS[answer as AppId] ? (answer as AppId) : 'store');
+      const suggested = APP_LIST.findIndex((a) => a.id === guess.app) + 1;
+      const answer = (await rl.question(`Número [${suggested}]: `)).trim() || String(suggested);
+      filled.app = APP_LIST[Number(answer) - 1]?.id ?? guess.app;
     }
     const app = APPS[filled.app];
-    if (!filled.purpose) filled.purpose = (await rl.question(`Para que serve? (${app.purposePlaceholder})\n> `)).trim();
     if (filled.name === undefined) filled.name = (await rl.question('Nome do negócio (Enter para a IA sugerir): ')).trim();
-    if (filled.payments === undefined && app.features.includes('payments')) {
-      filled.payments = /^s/i.test((await rl.question('Incluir pagamentos com Stripe? (s/N): ')).trim());
+    for (const feature of app.features) {
+      if (filled[feature] === undefined) filled[feature] = /^s/i.test((await rl.question(`Incluir ${FEATURES[feature].label.toLowerCase()}? (s/N): `)).trim());
     }
     return filled;
   } finally {
@@ -126,6 +134,7 @@ export const writeProject = (files: FileMap, target: string) => {
 };
 
 export interface RunResult {
+  app: AppId;
   target: string;
   brand: Brand;
   catalog?: Catalog;
@@ -134,11 +143,6 @@ export interface RunResult {
 }
 
 export const run = async (opts: CliOptions, env = process.env, templates?: FileMap): Promise<RunResult> => {
-  const appId = opts.app ?? 'store';
-  const app = APPS[appId];
-  const request = normalizeRequest({ app: appId, businessName: opts.name ?? '', purpose: opts.purpose ?? '' });
-  const features: FeatureId[] = opts.payments && app.features.includes('payments') ? ['payments'] : [];
-
   const assertFree = (dir: string) => {
     if (fs.existsSync(dir) && fs.readdirSync(dir).length > 0) throw new InputError(`A pasta ${dir} já existe e não está vazia. Escolha outra.`);
   };
@@ -148,55 +152,49 @@ export const run = async (opts: CliOptions, env = process.env, templates?: FileM
   const apiKey = env.GEMINI_API_KEY;
   const useAI = opts.ai && Boolean(apiKey);
   if (opts.ai && !apiKey) warn('GEMINI_API_KEY não definida: usando dados de exemplo.');
-  const ai: gemini.GeminiOptions | null = useAI
+  const options: gemini.GeminiOptions | null = useAI
     ? {
         apiKey: apiKey!,
         textModel: env.GEMINI_MODEL || DEFAULT_TEXT_MODEL,
         imageModel: env.GEMINI_IMAGE_MODEL || DEFAULT_IMAGE_MODEL,
-        onRetry: (attempt, reason) => warn(`tentativa ${attempt} falhou, tentando de novo (${reason.slice(0, 120)})`),
+        onFallback: (model, reason) => warn(`usando ${model} (${reason.slice(0, 100)})`),
       }
     : null;
+  const llm: Llm | null = options && { call: (prompt, schema) => gemini.geminiJson(options, prompt, schema) };
 
-  let usedSample = !ai;
-  let brand = sampleBrand(request);
-  if (ai) {
-    step(`Criando nome, paleta e textos com IA (${ai.textModel})…`);
-    try {
-      brand = await gemini.generateBrand(ai, request);
-    } catch (err) {
-      usedSample = true;
-      warn(`a IA falhou na identidade (${(err as Error).message}); usando dados de exemplo.`);
-    }
+  let appId = opts.app;
+  if (!appId) {
+    const plan = (llm && (await planProject(llm, opts.purpose ?? '').catch(() => null))) || guessPlan(opts.purpose ?? '');
+    appId = plan.app;
+    step(`${APPS[appId].name}: ${plan.reason}`);
   }
+  const app = APPS[appId];
+  const request = normalizeRequest({ app: appId, businessName: opts.name ?? '', purpose: opts.purpose ?? '' });
+  const features = app.features.filter((f) => opts[f]);
+
+  let studio: Studio = sampleStudio(request);
+  let usedSample = !llm;
+  if (llm) {
+    const result = await runStudio(llm, request, (e) => (e.status === 'failed' ? warn : step)(`${AGENTS[e.agent].name}: ${e.message}`));
+    usedSample = result.failed.some((f) => f !== 'critic' && f !== 'strategist');
+    studio = result;
+    if (result.review) step(`Nota do crítico: ${overallScore(result.review)} de 10`);
+  }
+  const { brand, catalog } = studio;
   step(`Marca: ${brand.name} — ${brand.tagline}`);
 
-  let catalog: Catalog | undefined;
   const images: ProductImage[] = [];
-  if (app.generatesProducts) {
-    catalog = sampleCatalog();
-    if (ai) {
-      step('Gerando catálogo e campos dos produtos com IA…');
+  for (const product of catalog?.products ?? []) {
+    if (options && opts.images) {
       try {
-        catalog = await gemini.generateCatalog(ai, request);
+        const img = await gemini.generateImage(options, product, brand, appId);
+        images.push({ ext: extFromMime(img.mimeType), content: { base64: img.base64 } });
+        continue;
       } catch (err) {
-        usedSample = true;
-        warn(`a IA falhou no catálogo (${(err as Error).message}); usando produtos de exemplo.`);
+        warn(`foto de "${product.name}" falhou (${(err as Error).message}); usando imagem provisória.`);
       }
     }
-    const extra = catalog.fields.length ? ` · campos: ${catalog.fields.map((f) => f.label).join(', ')}` : '';
-    step(`${catalog.products.length} produtos${extra}`);
-    for (const product of catalog.products) {
-      if (ai && opts.images) {
-        try {
-          const img = await gemini.generateImage(ai, product, brand);
-          images.push({ ext: extFromMime(img.mimeType), content: { base64: img.base64 } });
-          continue;
-        } catch (err) {
-          warn(`foto de "${product.name}" falhou (${(err as Error).message}); usando imagem provisória.`);
-        }
-      }
-      images.push({ ext: 'svg', content: placeholderSvg(product.name, brand.palette.accent, brand.palette.surface) });
-    }
+    images.push({ ext: 'svg', content: placeholderSvg(product.name, brand.palette.accent, brand.palette.surface) });
   }
 
   const slug = slugify(opts.dir ? path.basename(opts.dir) : brand.name, app.defaultSlug);
@@ -211,28 +209,24 @@ export const run = async (opts: CliOptions, env = process.env, templates?: FileM
       brand,
       products: catalog?.products,
       productFields: catalog?.fields,
-      productImages: app.generatesProducts ? images : undefined,
+      productImages: images,
       contentSource: usedSample ? 'sample' : 'ai',
       generatorVersion: VERSION,
     },
     templates ?? loadTemplates(),
   );
   writeProject(files, target);
-  return { target, brand, catalog, contentSource: usedSample ? 'sample' : 'ai', files: Object.keys(files).length };
+  return { app: appId, target, brand, catalog, contentSource: usedSample ? 'sample' : 'ai', files: Object.keys(files).length };
 };
 
-const nextSteps = (r: RunResult, app: AppId, features: FeatureId[]) => {
+const nextSteps = (r: RunResult) => {
   const rel = path.relative(process.cwd(), r.target) || '.';
   out(`\nPronto! ${r.files} arquivos em ${rel}\n`);
   out('Próximos passos:');
   out(`  cd ${rel}`);
   out('  npm install');
-  out('  npx convex dev            # deixe rodando');
-  out('  cp .env.local.example .env.local   # e preencha');
-  if (APPS[app].generatesProducts) out('  npx convex run products:seed');
-  out('  npm run dev\n');
-  out('Variáveis necessárias:');
-  for (const v of envFor(app, features)) out(`  ${v.name.padEnd(36)} ${v.where === 'convex' ? '(npx convex env set)' : '(.env.local)'}`);
+  out('  npm run setup      # pergunta as chaves e configura Clerk e Convex');
+  out('  npm run dev:all    # abre em http://localhost:3000');
   out('\nO README do projeto explica cada passo.');
 };
 
@@ -251,8 +245,7 @@ export const main = async (argv = process.argv.slice(2)): Promise<number> => {
   try {
     const opts = await fillInteractively(parsed);
     const result = await run(opts);
-    const app = opts.app ?? 'store';
-    nextSteps(result, app, opts.payments && APPS[app].features.includes('payments') ? ['payments'] : []);
+    nextSteps(result);
     return 0;
   } catch (err) {
     out(`\nErro: ${(err as Error).message}`);
