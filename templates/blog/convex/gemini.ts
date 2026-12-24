@@ -1,6 +1,7 @@
 import { action } from "./_generated/server";
 import { v } from "convex/values";
 import { GoogleGenAI } from "@google/genai";
+import { internal } from "./_generated/api";
 import { geminiKey, geminiModel } from "./aiConfig";
 import { SITE } from "../src/lib/site";
 
@@ -8,9 +9,12 @@ import { SITE } from "../src/lib/site";
 export const chat = action({
   args: { message: v.string() },
   handler: async (ctx, { message }) => {
-    if (!(await ctx.auth.getUserIdentity())) return "Faça login para conversar com o assistente.";
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return "Faça login para conversar com o assistente.";
     const text = message.trim().slice(0, 1000);
     if (!text) return "Escreva uma mensagem.";
+
+    await ctx.runMutation(internal.aiUsage.consume, { clerkId: identity.subject });
 
     try {
       const ai = new GoogleGenAI({ apiKey: geminiKey() });

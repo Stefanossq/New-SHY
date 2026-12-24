@@ -15,7 +15,7 @@ export default function StudioScreen({ app, team, progress, error, onCancel, onR
   const revising = Object.values(team).some((e) => e.status === 'revising');
   const stage = error
     ? 'A equipe parou no meio do caminho.'
-    : progress || (revising ? 'O crítico pediu ajustes. A equipe está refazendo.' : team.critic ? 'Tudo criado. Agora vem a crítica.' : team.art ? 'Três agentes criando ao mesmo tempo, a partir do mesmo briefing.' : 'Primeiro, entender o seu negócio.');
+    : progress || (revising ? 'O crítico pediu ajustes. A equipe está refazendo.' : team.critic ? 'Tudo criado. Agora vem a crítica.' : team.writer ? (creatorsFor(app).length > 1 ? 'Textos e catálogo sendo criados ao mesmo tempo, a partir do mesmo briefing.' : 'Escrevendo os textos a partir do briefing.') : 'Primeiro, entender o seu negócio.');
   return (
     <section className="grid gap-12 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,0.7fr)]">
       <div>

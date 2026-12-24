@@ -39,10 +39,17 @@ export default defineSchema({
     /** Enquanto aguarda pagamento, o horário fica reservado até este instante. */
     holdUntil: v.optional(v.number()),
     paid: v.boolean(),
+    /** Página de pagamento em uso, ou a que foi paga. */
+    stripeSessionId: v.optional(v.string()),
+    /** Páginas do Stripe que já foram pagas: o mesmo aviso repetido não conta duas vezes. */
+    paidSessions: v.optional(v.array(v.string())),
     /** Pago depois que o horário já tinha sido perdido ou cancelado: precisa de reembolso. */
     needsRefund: v.optional(v.boolean()),
   })
-    .index("by_date", ["date", "start"])
+    .index("by_date", ["date", "status", "start"])
+    .index("by_hold", ["date", "status", "holdUntil"])
+    .index("by_refund", ["needsRefund", "date"])
+    .index("by_customer_status", ["clerkId", "status", "date"])
     .index("by_customer", ["clerkId", "date"]),
   schedule: defineTable(scheduleFields),
 });

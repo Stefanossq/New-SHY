@@ -12,7 +12,8 @@ import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { APP_LIST, AppId, FeatureId } from '../shared/catalog';
 import { compose } from '../shared/compose';
-import { placeholderSvg } from '../shared/content';
+import { artFor, artSvg } from '../shared/art';
+import { paletteOf } from '../shared/moods';
 import { buildZipBytes, readZip } from '../shared/zip';
 import { fixtureBrand, fixtureCatalog } from './fixtures';
 import { loadTemplateSource } from './templateSource';
@@ -45,6 +46,9 @@ const failures: string[] = [];
 
 for (const app of APP_LIST) {
   if (onlyApp && app.id !== onlyApp) continue;
+  // Uma porta por app: sem isto, verificações simultâneas publicariam no backend umas das outras.
+  const port = 3300 + APP_LIST.indexOf(app) * 10;
+  const convexDev = `npx convex dev --once --local-cloud-port ${port} --local-site-port ${port + 1}`;
   const variants: FeatureId[][] = [[], app.features];
   for (const features of variants) {
     const name = `${app.id}${features.length ? '-completo' : ''}`;
@@ -61,7 +65,7 @@ for (const app of APP_LIST) {
           brand,
           products: catalog?.products,
           productFields: catalog?.fields,
-          productImages: catalog?.products.map((p) => ({ ext: 'svg' as const, content: placeholderSvg(p.name, brand.palette.accent) })),
+          productImages: catalog?.products.map((p, i) => ({ ext: 'svg' as const, content: artSvg(artFor(p, app.id), paletteOf(brand), i) })),
           contentSource: 'sample',
           generatorVersion: version,
         },
@@ -91,14 +95,14 @@ for (const app of APP_LIST) {
       run('npm install --no-audit --no-fund --loglevel=error', dir);
       const convexEnv = { CONVEX_AGENT_MODE: 'anonymous' };
       try {
-        run('npx convex dev --once --typecheck disable', dir, convexEnv);
+        run(`${convexDev} --typecheck disable`, dir, convexEnv);
       } catch {
         // Na primeira execução isso só configura o deployment local; as variáveis vêm a seguir.
       }
       for (const [key, value] of Object.entries(VERIFY_CONVEX_ENV)) {
         run(`npx convex env set ${key} ${value}`, dir, convexEnv);
       }
-      run('npx convex dev --once --typecheck enable', dir, convexEnv);
+      run(`${convexDev} --typecheck enable`, dir, convexEnv);
       if (app.catalog) run(`npx convex run ${app.catalog.seed}`, dir, convexEnv);
       run('npx tsc --noEmit', dir);
       if (runBuild) {

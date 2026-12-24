@@ -2,9 +2,8 @@
 import Link from "next/link";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import About from "@/components/About";
-import Hero from "@/components/Hero";
 import ItemCard from "@/components/ItemCard";
+import { AboutSection, CardsHead, Empty, Scene } from "@/components/Traco";
 import { SITE } from "@/lib/site";
 
 const STEPS = [
@@ -17,21 +16,21 @@ export default function HomePage() {
   const items = useQuery(api.catalog.list);
   return (
     <>
-      <Hero href="/orcamento" items={items} />
-      <section id="servicos" className="wrap" style={{ paddingBottom: 72, scrollMarginTop: 90 }}>
-        <h2 style={{ marginBottom: 24 }}>Serviços</h2>
+      <Scene href="/orcamento" />
+      <section id="servicos" className="wrap" style={{ paddingTop: 40, scrollMarginTop: 90 }}>
+        <CardsHead peek={!!items && items.length > 2}>Serviços</CardsHead>
         {items === undefined && <p className="muted" role="status">Carregando os serviços…</p>}
-        {items?.length === 0 && <p className="muted">Nenhum serviço ainda. Adicione em Painel, na aba Serviços.</p>}
+        {items?.length === 0 && <Empty>A lista de serviços ainda está sendo montada. Volte logo.</Empty>}
         <div className="grid">{items?.map((item) => <ItemCard key={item._id} item={item} />)}</div>
       </section>
-      <About />
       <section className="section">
         <div className="wrap">
           <h2>Como funciona</h2>
           <ol className="grid" style={{ listStyle: "none" }}>
             {STEPS.map(([title, text], i) => (
-              <li key={title} style={{ borderTop: "3px solid var(--accent)", paddingTop: 16 }}>
-                <h3>{i + 1}. {title}</h3>
+              <li key={title} className="panel stack" style={{ gap: 8 }}>
+                <span className="badge" style={{ justifySelf: "start" }}>{i + 1}</span>
+                <h3>{title}</h3>
                 <p className="muted">{text}</p>
               </li>
             ))}
@@ -39,6 +38,7 @@ export default function HomePage() {
           <p style={{ marginTop: 36 }}><Link href="/orcamento" className="btn">{SITE.copy.ctaLabel}</Link></p>
         </div>
       </section>
+      <AboutSection />
     </>
   );
 }

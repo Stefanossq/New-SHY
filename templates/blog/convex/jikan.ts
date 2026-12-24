@@ -1,5 +1,5 @@
 import { action, query } from "./_generated/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { GoogleGenAI, Type } from "@google/genai";
 import { geminiKey, geminiModel } from "./aiConfig";
@@ -14,8 +14,10 @@ export const matchVibe = action({
   args: { vibe: v.string() },
   handler: async (ctx, { vibe }) => {
     // Recursos de IA consomem a cota da sua chave: só para usuários logados.
-    if (!(await ctx.auth.getUserIdentity())) return { keyword: "Faça login para usar o Vibe Matcher", animes: [] };
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return { keyword: "Entre na sua conta para receber sugestões.", animes: [] };
     vibe = vibe.slice(0, 120);
+    await ctx.runMutation(internal.aiUsage.consume, { clerkId: identity.subject });
     const ai = new GoogleGenAI({ apiKey: geminiKey() });
 
     // 1. Gemini traduz Vibe -> Keywords
@@ -88,12 +90,12 @@ export const generatePromoVideo = action({
         try {
             // Endpoint específico da Jikan v4 para Promos
             const response = await fetch("https://api.jikan.moe/v4/watch/promos");
-            if (!response.ok) throw new Error("Falha ao buscar promos na Jikan");
+            if (!response.ok) throw new ConvexError("Falha ao buscar promos na Jikan");
             
             const data = await response.json();
             const promos = data.data;
 
-            if (!promos || promos.length === 0) throw new Error("Nenhum promo encontrado");
+            if (!promos || promos.length === 0) throw new ConvexError("Nenhum promo encontrado");
 
             // Pega um promo aleatório da lista recente (limitado aos 10 primeiros para garantir relevância)
             const randomPromo = promos[Math.floor(Math.random() * Math.min(promos.length, 10))];
@@ -102,7 +104,7 @@ export const generatePromoVideo = action({
             const embedUrl = randomPromo.trailer.embed_url;
             const imageUrl = randomPromo.entry.images.jpg.large_image_url;
 
-            if (!embedUrl) throw new Error("Promo escolhido não tem vídeo (embed_url missing)");
+            if (!embedUrl) throw new ConvexError("Promo escolhido não tem vídeo (embed_url missing)");
 
             await ctx.runMutation(internal.mutations.savePromo, {
                 title,
@@ -282,7 +284,7 @@ export const generateGame = action({
             await new Promise(r => setTimeout(r, 500));
         }
 
-        if (!gameData) throw new Error("Não foi possível encontrar um jogo aleatório após várias tentativas.");
+        if (!gameData) throw new ConvexError("Não foi possível encontrar um jogo aleatório após várias tentativas.");
 
         // Gera recomendação curta com Gemini
         const prompt = `
@@ -366,7 +368,7 @@ export const generateTeam = action({
 
 export const getPosts = query({
   handler: async (ctx) => {
-    return await ctx.db.query("posts").order("desc").collect();
+    return await ctx.db.query("posts").order("desc").take(60);
   },
 });
 

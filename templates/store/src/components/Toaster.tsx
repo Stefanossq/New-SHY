@@ -1,14 +1,8 @@
 'use client';
+import { Cat } from '@/components/Traco';
 import { useToaster } from '@/context/ToasterContext';
-import styles from './Toaster.module.css';
 
 export default function Toaster() {
-    const { message, type } = useToaster();
-    if (!message) return null;
-    
-    return (
-        <div className={`${styles.toast} ${styles[type]}`}>
-            {message}
-        </div>
-    );
+  const { message } = useToaster();
+  return <div role="status">{message && <div className="pop"><p>{message}</p><Cat pose="espia" /></div>}</div>;
 }

@@ -4,7 +4,7 @@
  *   npx create-gato-pingado minha-loja --app store --purpose "Loja de cafés especiais" --payments
  *
  * Usa os mesmos catálogo, validação (zod) e compositor da interface web.
- * Com GEMINI_API_KEY no ambiente, a IA cria nome, paleta, textos e catálogo; sem ela, sai com dados de exemplo.
+ * Com GEMINI_API_KEY no ambiente, a IA cria nome, clima, textos e catálogo; sem ela, sai com dados de exemplo.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,10 +12,12 @@ import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline/promises';
 import { APPS, APP_LIST, FEATURES, type AppId } from '../../shared/catalog';
+import { artFor, artSvg } from '../../shared/art';
+import { paletteOf } from '../../shared/moods';
 import { compose, slugify, type FileMap, type ProductImage } from '../../shared/compose';
 import { DEFAULT_IMAGE_MODEL, DEFAULT_TEXT_MODEL } from '../../shared/config';
 import { extFromMime } from '../../shared/api';
-import { InputError, normalizeRequest, placeholderSvg, type Brand, type Catalog } from '../../shared/content';
+import { InputError, normalizeRequest, type Brand, type Catalog } from '../../shared/content';
 import { AGENTS, guessPlan, overallScore, planProject, runStudio, sampleStudio, type Llm, type Studio } from '../../shared/agents';
 import * as gemini from '../../shared/gemini';
 
@@ -191,10 +193,10 @@ export const run = async (opts: CliOptions, env = process.env, templates?: FileM
         images.push({ ext: extFromMime(img.mimeType), content: { base64: img.base64 } });
         continue;
       } catch (err) {
-        warn(`foto de "${product.name}" falhou (${(err as Error).message}); usando imagem provisória.`);
+        warn(`foto de "${product.name}" falhou (${(err as Error).message}); usando a ilustração.`);
       }
     }
-    images.push({ ext: 'svg', content: placeholderSvg(product.name, brand.palette.accent, brand.palette.surface) });
+    images.push({ ext: 'svg', content: artSvg(artFor(product, appId), paletteOf(brand), images.length) });
   }
 
   const slug = slugify(opts.dir ? path.basename(opts.dir) : brand.name, app.defaultSlug);

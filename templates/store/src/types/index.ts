@@ -12,6 +12,7 @@ export const ORDER_STATUS_LABEL: Record<Order["status"], string> = {
   placed: "Pedido recebido (pagamento na entrega)",
   pending_payment: "Aguardando confirmação do pagamento",
   paid: "Pagamento aprovado",
+  delivered: "Entregue",
   cancelled: "Cancelado",
 };
 

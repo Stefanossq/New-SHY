@@ -1,9 +1,9 @@
 import { query, mutation } from "./_generated/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { currentUser, getOrCreateUser } from "./users";
 
 const assertQuantity = (quantity: number) => {
-  if (!Number.isInteger(quantity) || quantity < 0 || quantity > 99) throw new Error("Quantidade inválida.");
+  if (!Number.isInteger(quantity) || quantity < 0 || quantity > 99) throw new ConvexError("Quantidade inválida.");
 };
 
 export const get = query({
@@ -27,7 +27,7 @@ export const addItem = mutation({
   args: { productId: v.id("products"), quantity: v.number() },
   handler: async (ctx, { productId, quantity }) => {
     assertQuantity(quantity);
-    if (!(await ctx.db.get(productId))) throw new Error("Produto não encontrado.");
+    if (!(await ctx.db.get(productId))) throw new ConvexError("Produto não encontrado.");
     const user = await getOrCreateUser(ctx);
     const cart = await ctx.db.query("cart").withIndex("by_userId", (q) => q.eq("userId", user._id)).unique();
     if (!cart) {

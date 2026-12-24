@@ -1,11 +1,12 @@
 /**
  * Estúdio de agentes: a equipe de IA que cria o conteúdo de cada projeto.
  *
- *   Recepção ─► Estrategista ─► ┌ Diretor de arte ┐
- *                               ├ Redator         ├─► Crítico ─► revisões ─► Crítico
- *                               └ Curador         ┘
+ *   Recepção ─► Estrategista ─► ┌ Redator ┐
+ *                               └ Curador ┴─► Crítico ─► revisões ─► Crítico
  *
- * - Cada agente tem um papel, um schema e uma validação próprios; os três criadores trabalham em
+ * - O visual não é gerado: todo projeto usa o traço Gato Pingado. A estrategista só escolhe um dos
+ *   climas de moods.ts, e o curador, uma ilustração pronta de art.ts para cada item.
+ * - Cada agente tem um papel, um schema e uma validação próprios; os criadores trabalham em
  *   paralelo a partir do mesmo briefing, então as partes combinam entre si.
  * - O Crítico avalia o conjunto e devolve problemas endereçados a um agente. Só esse agente refaz
  *   o trabalho, e a revisão só fica se a nota não piorar.
@@ -18,17 +19,14 @@ import { z } from 'zod';
 import { APPS, APP_LIST, type AppId, type FeatureId } from './catalog';
 import { LIMITS } from './config';
 import {
+  AccentSchema,
   CATALOG_SCHEMA,
   CopySchema,
-  FONT_STYLES,
   InputError,
-  PALETTE_RULES,
-  StyleSchema,
+  MoodSchema,
   generateValidated,
-  paletteSchemaFor,
   parseCatalog,
   parseWith,
-  repairPalette,
   sampleBrand,
   sampleCatalog,
   type Brand,
@@ -36,15 +34,15 @@ import {
   type GeminiSchema,
   type GenerationRequest,
 } from './content';
+import { MOODS, MOOD_IDS } from './moods';
 
-export type AgentId = 'strategist' | 'art' | 'writer' | 'curator' | 'critic';
-export type CreatorId = 'art' | 'writer' | 'curator';
+export type AgentId = 'strategist' | 'writer' | 'curator' | 'critic';
+export type CreatorId = 'writer' | 'curator';
 
 export const AGENTS: Record<AgentId, { name: string; role: string }> = {
-  strategist: { name: 'Estrategista', role: 'Define público, tom e posicionamento' },
-  art: { name: 'Diretor de arte', role: 'Cria paleta, tipografia e formas' },
+  strategist: { name: 'Estrategista', role: 'Define público, tom e o clima do site' },
   writer: { name: 'Redator', role: 'Escreve os textos do site' },
-  curator: { name: 'Curador', role: 'Monta o catálogo e seus campos' },
+  curator: { name: 'Curador', role: 'Monta o catálogo e escolhe as ilustrações' },
   critic: { name: 'Crítico', role: 'Avalia o conjunto e pede revisões' },
 };
 
@@ -53,7 +51,6 @@ export interface Brief {
   audience: string;
   tone: string;
   positioning: string;
-  visualDirection: string;
   contentPlan: string;
 }
 
@@ -112,11 +109,11 @@ const BriefSchema = z.object({
   audience: str(240),
   tone: str(160),
   positioning: str(240),
-  visualDirection: str(300),
   contentPlan: str(300),
 });
 
-const artSchemaFor = (app: AppId) => z.object({ palette: paletteSchemaFor(APPS[app].themes), style: StyleSchema, rationale: str(200) });
+/** O briefing traz também o clima, que vai para a marca. */
+const StrategySchema = BriefSchema.extend({ mood: MoodSchema });
 
 const WriterSchema = z.object({ tagline: str(80), description: str(200), copy: CopySchema });
 
@@ -125,38 +122,21 @@ const ReviewSchema = z.object({
   scores: z.object({ clarity: score, identity: score, persuasion: score, coherence: score }),
   verdict: str(240),
   issues: z
-    .array(z.object({ agent: z.enum(['art', 'writer', 'curator'], { error: 'use art, writer ou curator' }), problem: str(200), fix: str(240) }))
+    .array(z.object({ agent: z.enum(['writer', 'curator'], { error: 'use writer ou curator' }), problem: str(200), fix: str(240) }))
     .default([])
     .transform((list) => list.slice(0, 4)),
 });
 
 const S = (description: string) => ({ type: 'STRING', description });
 const object = (properties: Record<string, unknown>): GeminiSchema => ({ type: 'OBJECT', properties, required: Object.keys(properties) });
-const color = (description: string) => S(`${description} Hexadecimal #RRGGBB.`);
 
 const BRIEF_JSON = object({
   name: S('Nome curto da marca (até 40 caracteres).'),
   audience: S('Quem compra e o que essa pessoa quer resolver.'),
   tone: S('Tom de voz em poucas palavras, com o que evitar.'),
   positioning: S('O que torna este negócio diferente, sem inventar fatos.'),
-  visualDirection: S('Clima visual: materiais, luz, cores, sensação.'),
+  mood: { type: 'STRING', enum: MOOD_IDS, description: 'Clima de cor do site.' },
   contentPlan: S('O que o catálogo ou o conteúdo precisa mostrar.'),
-});
-
-const ART_JSON = object({
-  palette: object({
-    background: color('Fundo da página.'),
-    surface: color('Fundo de cartões e campos, próximo do fundo.'),
-    text: color('Texto principal.'),
-    muted: color('Texto secundário.'),
-    accent: color('Destaque da marca: botões e links.'),
-    accentText: color('Texto sobre o destaque.'),
-  }),
-  style: object({
-    font: { type: 'STRING', enum: Object.keys(FONT_STYLES) },
-    corners: { type: 'STRING', enum: ['reto', 'suave', 'redondo'] },
-  }),
-  rationale: S('Uma frase explicando a escolha ao cliente.'),
 });
 
 const WRITER_JSON = object({
@@ -177,13 +157,13 @@ const REVIEW_JSON = object({
     clarity: scoreJson('Dá para entender o que é vendido em 5 segundos?'),
     identity: scoreJson('A marca parece deste negócio, e não de qualquer um?'),
     persuasion: scoreJson('Dá vontade de clicar no botão?'),
-    coherence: scoreJson('Cores, textos e catálogo combinam entre si?'),
+    coherence: scoreJson('Textos e catálogo combinam entre si e com o negócio?'),
   }),
   verdict: S('Parecer em uma frase para o cliente.'),
   issues: {
     type: 'ARRAY',
     description: 'Até 4 problemas que valem uma revisão. Vazio se estiver bom.',
-    items: object({ agent: { type: 'STRING', enum: ['art', 'writer', 'curator'] }, problem: S('O problema, citando o trecho.'), fix: S('O que fazer, de forma concreta.') }),
+    items: object({ agent: { type: 'STRING', enum: ['writer', 'curator'] }, problem: S('O problema, citando o trecho.'), fix: S('O que fazer, de forma concreta.') }),
   },
 });
 
@@ -206,32 +186,21 @@ const context = (req: GenerationRequest) =>
     .join('\n');
 
 const briefText = (b: Brief) =>
-  `Briefing da estrategista:\n- Marca: ${b.name}\n- Público: ${b.audience}\n- Tom: ${b.tone}\n- Posicionamento: ${b.positioning}\n- Visual: ${b.visualDirection}\n- Conteúdo: ${b.contentPlan}`;
+  `Briefing da estrategista:\n- Marca: ${b.name}\n- Público: ${b.audience}\n- Tom: ${b.tone}\n- Posicionamento: ${b.positioning}\n- Conteúdo: ${b.contentPlan}`;
+
+const MOOD_GUIDE = Object.entries(MOODS).map(([id, m]) => `${id} (${m.hint})`).join('; ');
 
 const strategistPrompt = (req: GenerationRequest) =>
   [
-    'Você é a estrategista de marca de um estúdio. Escreva o briefing que vai guiar o diretor de arte, o redator e o curador.',
+    'Você é a estrategista de marca de um estúdio. Escreva o briefing que vai guiar o redator e o curador.',
     context(req),
     req.businessName ? '' : 'Sugira um nome curto, fácil de falar e original.',
+    `O desenho do site já existe. Escolha só o clima de cor que mais combina com este negócio: ${MOOD_GUIDE}.`,
     'Seja específica: um bom briefing só serve para este negócio.',
     HOUSE_RULES,
   ]
     .filter(Boolean)
     .join('\n');
-
-const artPrompt = (req: GenerationRequest, brief: Brief) =>
-  [
-    'Você é o diretor de arte. Defina paleta, tipografia e formato dos cantos do site.',
-    context(req),
-    briefText(brief),
-    APPS[req.app].themes === 'dark'
-      ? 'Este template é de tema escuro: fundo quase preto, levemente tingido pela cor da marca.'
-      : 'Escolha tema claro (fundo quase branco, levemente tingido) ou escuro (quase preto), o que combinar com o negócio. Nunca um tom médio de fundo.',
-    'Tire as cores do universo do negócio (ingredientes, materiais, ambiente), não do óbvio do setor.',
-    `Fontes: ${Object.entries(FONT_STYLES).map(([k, f]) => `${k} (${f.label})`).join('; ')}.`,
-    `Contrastes mínimos, verificados por programa: ${PALETTE_RULES.map((r) => `${r.label} ${r.min}:1`).join(', ')}.`,
-    HOUSE_RULES,
-  ].join('\n');
 
 const writerPrompt = (req: GenerationRequest, brief: Brief) =>
   [
@@ -253,6 +222,7 @@ const curatorPrompt = (req: GenerationRequest, brief: Brief, count: number) => {
     `Defina de 0 a 3 campos extras que o cliente final quer ver em cada ${def.one} (ex.: ${def.fieldExamples}). Não repita nome, preço, categoria, duração ou estoque.`,
     'A chave (key) é camelCase sem acentos; o rótulo (label) é português normal, com acentos.',
     'Em cada item, preencha "attributes" com um {key, value} para cada campo extra.',
+    'Em "art", escolha a ilustração pronta mais próxima do item. Evite repetir a mesma quando houver outra adequada.',
     'Preços realistas em reais para o público do briefing. Descrições curtas e concretas.',
     HOUSE_RULES,
   ].join('\n');
@@ -264,8 +234,8 @@ const criticPrompt = (req: GenerationRequest, s: Studio) =>
     context(req),
     briefText(s.brief),
     `Material:\n${JSON.stringify({ brand: s.brand, catalog: s.catalog })}`,
-    'Notas: 5 é mediano, 7 é bom, 9 é excepcional. Só aponte problemas que mudariam a decisão de um cliente, endereçados a quem deve corrigir (art = cores e fonte, writer = textos, curator = catálogo).',
-    'O contraste das cores já foi verificado por programa; não comente contraste. Não peça informações que o cliente não forneceu.',
+    'Notas: 5 é mediano, 7 é bom, 9 é excepcional. Só aponte problemas que mudariam a decisão de um cliente, endereçados a quem deve corrigir (writer = textos, curator = catálogo).',
+    'O visual é o da casa e já foi verificado; não comente cores nem layout. Não peça informações que o cliente não forneceu.',
   ].join('\n');
 
 const revisionNote = (previous: unknown, notes: string[]) =>
@@ -295,12 +265,6 @@ type Patch = { studio: Studio; message: string };
 const createWith = async (llm: Llm, id: CreatorId, req: GenerationRequest, s: Studio, notes: string[], emit: Emit): Promise<Patch> => {
   const { brief } = s;
   const retry = () => emit({ agent: id, status: notes.length ? 'revising' : 'working', message: 'Primeira versão não passou na verificação; refazendo' });
-  if (id === 'art') {
-    const { palette, style } = s.brand;
-    const prompt = artPrompt(req, brief) + (notes.length ? revisionNote({ palette, style }, notes) : '');
-    const art = await ask(llm, prompt, ART_JSON, (raw) => parseWith(artSchemaFor(req.app), raw && typeof raw === 'object' ? { ...raw, palette: repairPalette((raw as { palette?: unknown }).palette) } : raw), retry);
-    return { studio: { ...s, brand: { ...s.brand, palette: art.palette, style: art.style } }, message: art.rationale };
-  }
   if (id === 'writer') {
     const { tagline, description, copy } = s.brand;
     const prompt = writerPrompt(req, brief) + (notes.length ? revisionNote({ tagline, description, copy }, notes) : '');
@@ -317,8 +281,8 @@ const createWith = async (llm: Llm, id: CreatorId, req: GenerationRequest, s: St
 /** Junta os trabalhos feitos em paralelo: cada agente só é dono da própria parte. */
 const merge = (base: Studio, id: CreatorId, from: Studio): Studio => {
   if (id === 'curator') return { ...base, catalog: from.catalog };
-  const { palette, style, tagline, description, copy } = from.brand;
-  return { ...base, brand: id === 'art' ? { ...base.brand, palette, style } : { ...base.brand, tagline, description, copy } };
+  const { tagline, description, copy } = from.brand;
+  return { ...base, brand: { ...base.brand, tagline, description, copy } };
 };
 
 const runCreators = async (
@@ -363,12 +327,12 @@ const groupNotes = (issues: Review['issues'], allowed: CreatorId[]) => {
 /** Abaixo desta nota os problemas apontados pelo crítico viram revisão. */
 const REVISE_BELOW = 8.5;
 
-export const creatorsFor = (app: AppId): CreatorId[] => (APPS[app].catalog ? ['art', 'writer', 'curator'] : ['art', 'writer']);
+export const creatorsFor = (app: AppId): CreatorId[] => (APPS[app].catalog ? ['writer', 'curator'] : ['writer']);
 
 export const sampleStudio = (req: GenerationRequest): Studio => {
   const brand = sampleBrand(req);
   return {
-    brief: { name: brand.name, audience: '', tone: '', positioning: '', visualDirection: '', contentPlan: '' },
+    brief: { name: brand.name, audience: '', tone: '', positioning: '', contentPlan: '' },
     brand,
     catalog: APPS[req.app].catalog ? sampleCatalog(req.app) : undefined,
   };
@@ -382,14 +346,14 @@ export const runStudio = async (llm: Llm, req: GenerationRequest, emit: Emit = (
 
   emit({ agent: 'strategist', status: 'working', message: 'Lendo a sua descrição' });
   try {
-    const brief = await ask(llm, strategistPrompt(req), BRIEF_JSON, (raw) => parseWith(BriefSchema, raw));
+    const { mood, ...brief } = await ask(llm, strategistPrompt(req), BRIEF_JSON, (raw) => parseWith(StrategySchema, raw));
     if (req.businessName) brief.name = req.businessName;
-    studio = { ...studio, brief, brand: { ...studio.brand, name: brief.name } };
-    emit({ agent: 'strategist', status: 'done', message: brief.positioning });
+    studio = { ...studio, brief, brand: { ...studio.brand, name: brief.name, mood } };
+    emit({ agent: 'strategist', status: 'done', message: `Clima ${MOODS[mood].label}. ${brief.positioning}` });
   } catch (err) {
     llm.signal?.throwIfAborted();
     // Sem briefing os criadores ainda conseguem trabalhar com a descrição do cliente.
-    studio.brief = { ...studio.brief, audience: req.purpose, tone: 'próximo e claro', positioning: req.purpose, visualDirection: 'a critério do diretor de arte', contentPlan: 'o essencial do negócio' };
+    studio.brief = { ...studio.brief, audience: req.purpose, tone: 'próximo e claro', positioning: req.purpose, contentPlan: 'o essencial do negócio' };
     failed.push('strategist');
     warnings.push(`Estrategista: ${reason(err)}`);
     emit({ agent: 'strategist', status: 'failed', message: 'Sem briefing desta vez; a equipe segue pela sua descrição' });
@@ -434,7 +398,9 @@ export const runStudio = async (llm: Llm, req: GenerationRequest, emit: Emit = (
 
 const RoutingSchema = z.object({
   reply: str(240),
-  tasks: z.array(z.object({ agent: z.enum(['art', 'writer', 'curator']), instruction: str(300) })).default([]),
+  mood: MoodSchema.optional().catch(undefined),
+  accent: AccentSchema.optional().catch(undefined),
+  tasks: z.array(z.object({ agent: z.enum(['writer', 'curator']), instruction: str(300) })).default([]),
   newName: z
     .string()
     .optional()
@@ -447,8 +413,10 @@ const ROUTING_JSON: GeminiSchema = {
     reply: S('Resposta curta ao cliente dizendo o que a equipe vai mudar, ou por que não dá.'),
     tasks: {
       type: 'ARRAY',
-      items: object({ agent: { type: 'STRING', enum: ['art', 'writer', 'curator'] }, instruction: S('O que esse agente deve mudar.') }),
+      items: object({ agent: { type: 'STRING', enum: ['writer', 'curator'] }, instruction: S('O que esse agente deve mudar.') }),
     },
+    mood: { type: 'STRING', enum: MOOD_IDS, description: 'Só se o cliente pediu outro clima ou outras cores.' },
+    accent: S('Só se o cliente pediu uma cor específica de destaque: #RRGGBB.'),
     newName: S('Só se o cliente pediu para trocar o nome da marca.'),
   },
   required: ['reply', 'tasks'],
@@ -456,7 +424,7 @@ const ROUTING_JSON: GeminiSchema = {
 
 export interface RefineResult extends StudioResult {
   reply: string;
-  changed: CreatorId[];
+  changed: (CreatorId | 'mood')[];
 }
 
 /** Aplica um pedido do cliente ("mais elegante", "troca a cor para verde") acionando só quem precisa. */
@@ -469,8 +437,10 @@ export const refineStudio = async (llm: Llm, req: GenerationRequest, studio: Stu
   const plan = await ask(
     llm,
     [
-      'Você coordena a equipe de um estúdio. O cliente pediu um ajuste no site. Decida quem precisa trabalhar: art (cores, fonte, cantos), writer (textos), curator (itens do catálogo e preços).',
-      'Acione o mínimo necessário. Se o pedido estiver fora do alcance da equipe (ex.: nova página, integração), deixe "tasks" vazio e explique em "reply".',
+      'Você coordena a equipe de um estúdio. O cliente pediu um ajuste no site. Decida quem precisa trabalhar: writer (textos), curator (itens do catálogo, preços e ilustrações).',
+      `Cores você resolve na hora, sem acionar ninguém: "mood" troca o clima (${MOOD_GUIDE}) e "accent" troca só a cor de destaque. Preencha apenas se o pedido for sobre cor ou clima.`,
+      'O desenho do site (letras, botões, layout e o gato) é o da casa e não muda.',
+      'Acione o mínimo necessário. Se o pedido estiver fora do alcance da equipe (ex.: nova página, integração, outra fonte), deixe "tasks" vazio e explique em "reply".',
       context(req),
       `Site atual:\n${JSON.stringify({ brand: studio.brand, catalog: studio.catalog })}`,
       `Pedido do cliente: """${wish}"""`,
@@ -484,9 +454,14 @@ export const refineStudio = async (llm: Llm, req: GenerationRequest, studio: Stu
   // A nota do crítico valia para a versão anterior.
   let next: Studio = { ...studio, review: undefined };
   if (plan.newName) next = { ...next, brand: { ...next.brand, name: plan.newName }, brief: { ...next.brief, name: plan.newName } };
+  const { mood, accent } = studio.brand;
+  // Clima novo sem cor pedida descarta a cor antiga; senão o clima mal apareceria.
+  if (plan.mood || plan.accent) next = { ...next, brand: { ...next.brand, mood: plan.mood ?? mood, accent: plan.accent } };
+  const recolored = next.brand.mood !== mood || next.brand.accent !== accent;
   const jobs = groupNotes(plan.tasks.map((t) => ({ agent: t.agent, problem: `Pedido do cliente: "${wish}"`, fix: t.instruction })), allowed);
   const { studio: result, failures } = await runCreators(llm, req, next, jobs, emit);
-  const changed = jobs.map((j) => j.agent).filter((a) => !failures.some((f) => f.agent === a));
+  const changed: RefineResult['changed'] = jobs.map((j) => j.agent).filter((a) => !failures.some((f) => f.agent === a));
+  if (recolored) changed.unshift('mood');
   const untouched = changed.length === 0 && !plan.newName;
   return {
     ...result,

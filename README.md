@@ -6,7 +6,8 @@ Gerador de apps full-stack. O cliente escolhe **qual app** quer, descreve **para
 - **Convex** (banco, backend e tempo real)
 - **Clerk** (login) e painel admin restrito por `ADMIN_USER_IDS`
 - **Stripe** (opcional): checkout real na loja ou assinatura mensal no blog e no planejador
-- **Gemini** (opcional): nome, **paleta de cores**, **textos do site**, catálogo com **campos próprios do negócio** e fotos, gerados a partir da descrição
+- **O traço**: a identidade do Gato Pingado, igual e pronta em todos os apps (veja abaixo)
+- **Gemini** (opcional): nome, **clima**, **textos do site**, catálogo com **campos próprios do negócio** e fotos, gerados a partir da descrição
 
 | App | O que entrega | Pagamentos |
 |---|---|---|
@@ -16,6 +17,19 @@ Gerador de apps full-stack. O cliente escolhe **qual app** quer, descreve **para
 | Serviços e orçamentos | Formulário sem cadastro e funil de clientes | — |
 | Blog de anime e games | Posts gerados por IA (Jikan, FreeToGame), chatbot, painel admin | Assinatura "Apoiador" |
 | Planejador de viagens | Roteiros dia a dia gerados por IA, salvos por usuário, chat | Plano Premium (grátis: 3 roteiros) |
+
+## O traço
+
+Todo app sai com a mesma identidade desenhada à mão: o gato, os morros, os cartões de contorno grosso, os botões e os títulos tortos. Nada disso é gerado na hora: está pronto, testado e versionado em `templates/_shared`. A IA **escolhe, não desenha**, então o resultado não varia de qualidade de um projeto para outro.
+
+| Peça | Onde |
+|---|---|
+| Folha de estilo única | `templates/_shared/src/app/traco.css` |
+| Gato em quatro poses (espreita, espia, dorme, alerta), cena de abertura, telas vazias, rodapé | `templates/_shared/src/components/Traco.tsx` |
+| Seis climas (paletas com contraste testado) | `shared/moods.ts` |
+| 33 ilustrações de produto, recoloridas pelo clima | `shared/art.ts` |
+
+Se o cliente já tem uma cor de marca, ela entra como cor de destaque do clima, com o contraste do texto calculado.
 
 ## Rodar o gerador
 
@@ -43,7 +57,7 @@ Para testar a CLI daqui: `npm run build:cli && node cli/dist/bin.js --help`. Par
 
 ## Equipe de agentes
 
-`shared/agents.ts` orquestra cinco papéis: o **estrategista** escreve o briefing; **diretor de arte**, **redator** e **curador** criam em paralelo; o **crítico** dá nota e devolve problemas a quem deve corrigir. A revisão só fica se a nota não piorar, e a falha de um agente não derruba os outros. Depois, o cliente pede ajustes em português e só os agentes necessários trabalham.
+`shared/agents.ts` orquestra quatro papéis: o **estrategista** escreve o briefing e escolhe o clima; **redator** e **curador** criam em paralelo; o **crítico** dá nota e devolve problemas a quem deve corrigir. A revisão só fica se a nota não piorar, e a falha de um agente não derruba os outros. Depois, o cliente pede ajustes em português e só os agentes necessários trabalham.
 
 Se um modelo demora ou está sobrecarregado, o reserva corre em paralelo e vale a primeira resposta (`shared/gemini.ts`).
 
@@ -55,11 +69,12 @@ Pergunta as chaves, cria o JWT template no Clerk, configura e publica o Convex e
 
 A IA devolve JSON num formato fixo e **toda resposta passa por validação com zod** (`shared/content.ts`):
 
-- **Paleta**: 6 cores `#RRGGBB`, fundo claro ou escuro conforme o template, e contrastes mínimos (WCAG) verificados em código. Paleta ilegível é rejeitada.
+- **Clima**: um dos seis prontos, mais a cor da marca quando houver.
+- **Ilustração** de cada item: uma das 33 prontas. O dono pode trocar por foto no painel.
 - **Textos**: título, subtítulo, botão e seção "sobre" da página inicial.
 - **Campos do schema** (loja): até 3 campos extras por produto escolhidos para o negócio (ex.: "Torra" e "Peso" em g). Viram `attributes` na tabela `products` do Convex e aparecem na página do produto e no painel admin.
 
-Se a resposta não passa, os erros voltam para a IA ("contraste de texto sobre o fundo é 1.2:1, precisa de 7:1") e ela tenta de novo, até 3 vezes. Falhas passageiras (503, limite de cota) também são repetidas. Se ainda assim falhar, o projeto sai com dados de exemplo e a interface avisa.
+Se a resposta não passa, os erros voltam para a IA ("o preço do item 3 precisa ser maior que zero") e ela tenta de novo, até 3 vezes. Falhas passageiras (503, limite de cota) também são repetidas. Se ainda assim falhar, o projeto sai com dados de exemplo e a interface avisa.
 
 Produção: `npm run build && npm start`.
 

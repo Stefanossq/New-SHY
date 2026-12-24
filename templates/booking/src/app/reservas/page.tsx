@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
+import { Empty, ScreenHead } from "@/components/Traco";
 import SignInGate from "@/components/SignInGate";
 import { usePayOnline } from "@/components/payOnline";
 import { brl, errorText } from "@/lib/format";
@@ -14,7 +15,7 @@ function Bookings() {
   const payOnline = usePayOnline();
   const [error, setError] = useState<string | null>(null);
   if (bookings === undefined) return <p className="muted" role="status">Carregando…</p>;
-  if (bookings.length === 0) return <p>Você ainda não marcou nada. <Link href="/agendar"><u>Escolher um horário</u></Link></p>;
+  if (bookings.length === 0) return <Empty action={<Link href="/agendar" className="btn">Escolher um horário</Link>}>Você ainda não marcou nada.</Empty>;
   const run = (work: Promise<unknown>) => work.then(() => setError(null), (err) => setError(errorText(err)));
   return (
     <>
@@ -23,7 +24,7 @@ function Bookings() {
         {bookings.map((b) => (
           <li key={b._id} className="panel stack">
             <div className="row between">
-              <h2 style={{ fontSize: "1.25rem" }}>{b.serviceName}</h2>
+              <h2>{b.serviceName}</h2>
               <span className="badge">{STATUS_LABEL[b.status]}</span>
             </div>
             <p>{longDate(b.date)}, das {clock(b.start)} às {clock(b.end)} · {brl(b.price)}{b.paid ? ", pago" : ""}</p>
@@ -44,7 +45,7 @@ function Bookings() {
 export default function BookingsPage() {
   return (
     <div className="wrap page narrow stack">
-      <h1>Meus horários</h1>
+      <ScreenHead>Meus horários</ScreenHead>
       <SignInGate reason="Entre para ver os seus horários."><Bookings /></SignInGate>
     </div>
   );

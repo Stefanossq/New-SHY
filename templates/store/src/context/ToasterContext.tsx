@@ -1,5 +1,5 @@
 'use client';
-import React, { createContext, useContext, useState, ReactNode } from 'react';
+import React, { createContext, useContext, useRef, useState, ReactNode } from 'react';
 
 type ToastType = 'success' | 'error' | 'info';
 
@@ -20,12 +20,14 @@ export const useToaster = () => {
 
 export const ToasterProvider = ({ children }: { children: ReactNode }) => {
     const [message, setMessage] = useState<string | null>(null);
+    const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
     const [type, setType] = useState<ToastType>('info');
 
     const showToast = (msg: string, t: ToastType = 'info') => {
         setMessage(msg);
         setType(t);
-        setTimeout(() => setMessage(null), 3000);
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => setMessage(null), 4000);
     };
 
     const hideToast = () => setMessage(null);

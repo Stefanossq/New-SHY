@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { guessPlan, overallScore, planProject, refineStudio, runStudio, sampleStudio, type AgentEvent, type Llm } from '../shared/agents';
 import { withFallback } from '../shared/gemini';
-import { InputError, type GeminiSchema, type GenerationRequest } from '../shared/content';
+import { InputError, sampleCatalog, type GeminiSchema, type GenerationRequest } from '../shared/content';
 
 const req: GenerationRequest = { app: 'menu', businessName: '', purpose: 'Hamburgueria artesanal de bairro em Porto Alegre.' };
 
-const palette = { background: '#fffaf3', surface: '#ffffff', text: '#2a1a12', muted: '#75594a', accent: '#c2410c', accentText: '#ffffff' };
 const ANSWERS = {
-  strategist: { name: 'Brasa 51', audience: 'vizinhos', tone: 'direto', positioning: 'smash na chapa', visualDirection: 'brasa', contentPlan: 'lanches' },
-  art: { palette, style: { font: 'marcante', corners: 'reto' }, rationale: 'Cor de brasa.' },
+  strategist: { name: 'Brasa 51', audience: 'vizinhos', tone: 'direto', positioning: 'smash na chapa', mood: 'brasa', contentPlan: 'lanches' },
   writer: { tagline: 'Chapa quente', description: 'Hamburgueria.', copy: { heroTitle: 'Título 1', heroSubtitle: 'Sub', ctaLabel: 'Pedir', aboutTitle: 'Sobre', aboutText: 'Texto' } },
   curator: { fields: [], products: [{ name: 'Smash', price: 29, description: 'Bom', category: 'Lanches', stock: 10, attributes: [] }] },
 };
@@ -16,7 +14,6 @@ type Role = keyof typeof ANSWERS | 'critic' | 'router';
 const roleOf = (schema: GeminiSchema): Role => {
   const keys = Object.keys(schema.properties as object);
   if (keys.includes('audience')) return 'strategist';
-  if (keys.includes('palette')) return 'art';
   if (keys.includes('copy')) return 'writer';
   if (keys.includes('products')) return 'curator';
   return keys.includes('scores') ? 'critic' : 'router';
@@ -44,9 +41,9 @@ describe('runStudio', () => {
   it('passa o briefing aos criadores e junta o trabalho de cada um', async () => {
     const f = fake();
     const result = await runStudio(f.llm, req);
-    expect(f.roles()).toEqual(['strategist', 'art', 'writer', 'curator', 'critic']);
+    expect(f.roles()).toEqual(['strategist', 'writer', 'curator', 'critic']);
     expect(f.calls[1].prompt).toContain('smash na chapa');
-    expect(result.brand).toMatchObject({ name: 'Brasa 51', palette, style: { font: 'marcante' }, copy: { heroTitle: 'Título 1' } });
+    expect(result.brand).toMatchObject({ name: 'Brasa 51', mood: 'brasa', copy: { heroTitle: 'Título 1' } });
     expect(result.catalog!.products[0].name).toBe('Smash');
     expect(result.failed).toEqual([]);
   });
@@ -58,8 +55,8 @@ describe('runStudio', () => {
     });
     const events: AgentEvent[] = [];
     const result = await runStudio(f.llm, req, (e) => events.push(e));
-    expect(f.roles().slice(5)).toEqual(['writer', 'critic']);
-    expect(f.calls[5].prompt).toContain('cite a chapa');
+    expect(f.roles().slice(4)).toEqual(['writer', 'critic']);
+    expect(f.calls[4].prompt).toContain('cite a chapa');
     expect(result.brand.copy.heroTitle).toBe('Título 2');
     expect(overallScore(result.review!)).toBe(8);
     expect(events.some((e) => e.agent === 'writer' && e.status === 'revising')).toBe(true);
@@ -79,8 +76,8 @@ describe('runStudio', () => {
     const f = fake({ curator: () => { throw new Error('Gemini HTTP 400: ruim'); } });
     const result = await runStudio(f.llm, req);
     expect(result.failed).toEqual(['curator']);
-    expect(result.brand.palette).toEqual(palette);
-    expect(result.catalog!.products[0].name).toContain('exemplo');
+    expect(result.brand.mood).toBe('brasa');
+    expect(result.catalog!.products).toEqual(sampleCatalog(req.app).products);
     expect(result.warnings[0]).toContain('Curador');
   });
 
@@ -98,7 +95,7 @@ describe('runStudio', () => {
   });
 
   it('usa o nome dado pelo cliente e não chama o curador em apps sem catálogo', async () => {
-    const f = fake({ art: () => ({ ...ANSWERS.art, palette: { background: '#080d09', surface: '#111a13', text: '#e8f5e9', muted: '#9bb59f', accent: '#22c55e', accentText: '#04130a' } }) });
+    const f = fake();
     const result = await runStudio(f.llm, { app: 'blog', businessName: 'Meu Blog', purpose: 'Blog de animes da temporada.' });
     expect(result.brand.name).toBe('Meu Blog');
     expect(result.catalog).toBeUndefined();
@@ -109,12 +106,20 @@ describe('runStudio', () => {
 describe('refineStudio', () => {
   const studio = { ...sampleStudio(req), review: review(8) as never };
   it('aciona só quem o pedido exige', async () => {
-    const f = fake({ router: () => ({ reply: 'Vou trocar as cores.', tasks: [{ agent: 'art', instruction: 'tema claro' }] }) });
-    const result = await refineStudio(f.llm, req, studio, 'quero mais claro');
-    expect(f.roles()).toEqual(['router', 'art']);
-    expect(result.changed).toEqual(['art']);
-    expect(result.brand.copy).toEqual(studio.brand.copy);
+    const f = fake({ router: () => ({ reply: 'Vou encurtar.', tasks: [{ agent: 'writer', instruction: 'mais curto' }] }) });
+    const result = await refineStudio(f.llm, req, studio, 'textos mais curtos');
+    expect(f.roles()).toEqual(['router', 'writer']);
+    expect(result.changed).toEqual(['writer']);
+    expect(result.catalog).toEqual(studio.catalog);
     expect(result.review).toBeUndefined();
+  });
+  it('troca de clima ou cor é imediata, sem chamar mais ninguém', async () => {
+    const f = fake({ router: (_, nth) => ({ reply: 'Feito.', tasks: [], ...(nth === 1 ? { accent: '#00AA88' } : { mood: 'mare' }) }) });
+    const green = await refineStudio(f.llm, req, studio, 'quero verde');
+    expect(green).toMatchObject({ changed: ['mood'], brand: { mood: studio.brand.mood, accent: '#00aa88' } });
+    const sea = await refineStudio(f.llm, req, green, 'mais frio');
+    expect(sea.brand).toMatchObject({ mood: 'mare', accent: undefined });
+    expect(f.roles()).toEqual(['router', 'router']);
   });
   it('pedido fora do alcance não muda nada e mantém a nota', async () => {
     const f = fake({ router: () => ({ reply: 'Isso exige programação.', tasks: [] }) });

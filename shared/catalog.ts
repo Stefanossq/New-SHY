@@ -44,8 +44,6 @@ export interface AppDefinition {
   description: string;
   /** Pastas de templates/ aplicadas em ordem, depois de _shared (a última é a do próprio app). */
   layers: string[];
-  /** "both" quando o template aceita paleta clara ou escura. */
-  themes: 'dark' | 'both';
   /** Nome padrão do pacote gerado (vira o nome da pasta do projeto). */
   defaultSlug: string;
   stack: string[];
@@ -114,7 +112,6 @@ export const APPS: Record<AppId, AppDefinition> = {
     tagline: 'E-commerce com catálogo, carrinho, pedidos e painel admin',
     description: 'Catálogo com campos próprios do seu negócio, carrinho persistente, checkout, histórico de pedidos, avaliações e painel administrativo.',
     layers: ['_upload', 'store'],
-    themes: 'dark',
     defaultSlug: 'minha-loja',
     stack: STACK,
     catalog: {
@@ -137,7 +134,6 @@ export const APPS: Record<AppId, AppDefinition> = {
     tagline: 'Pedidos online com a cozinha em tempo real',
     description: 'Cardápio por categoria, sacola, entrega ou retirada, acompanhamento do pedido ao vivo e painel da cozinha que atualiza sozinho.',
     layers: ['_upload', '_modern', 'menu'],
-    themes: 'both',
     defaultSlug: 'meu-cardapio',
     stack: STACK,
     catalog: {
@@ -160,7 +156,6 @@ export const APPS: Record<AppId, AppDefinition> = {
     tagline: 'Agenda de horários sem conflito e sem troca de mensagens',
     description: 'O cliente escolhe serviço, dia e horário livre. A agenda respeita a duração de cada serviço e o seu expediente, e nunca aceita dois clientes no mesmo horário.',
     layers: ['_upload', '_modern', 'booking'],
-    themes: 'both',
     defaultSlug: 'minha-agenda',
     stack: STACK,
     catalog: {
@@ -183,7 +178,6 @@ export const APPS: Record<AppId, AppDefinition> = {
     tagline: 'Site que transforma visita em pedido de orçamento',
     description: 'Página de vendas do seu serviço, formulário de orçamento sem cadastro e um funil de clientes para acompanhar cada contato até fechar.',
     layers: ['_upload', '_modern', 'services'],
-    themes: 'both',
     defaultSlug: 'meus-servicos',
     stack: STACK,
     catalog: {
@@ -205,8 +199,7 @@ export const APPS: Record<AppId, AppDefinition> = {
     name: 'Blog de anime e games',
     tagline: 'Blog com posts gerados por IA a partir da API Jikan e FreeToGame',
     description: 'Posts sobre animes da temporada e jogos gratuitos, recomendações com IA, chatbot e painel admin para gerar e editar conteúdo.',
-    layers: ['blog'],
-    themes: 'dark',
+    layers: ['_ai', 'blog'],
     defaultSlug: 'meu-blog',
     stack: ['Next.js 15', 'Convex', 'Clerk', 'Gemini', 'TypeScript'],
     usesAiAtRuntime: true,
@@ -219,8 +212,7 @@ export const APPS: Record<AppId, AppDefinition> = {
     name: 'Planejador de viagens',
     tagline: 'Roteiros de viagem gerados por IA, salvos por usuário',
     description: 'O usuário informa destino, dias, orçamento e estilo; a IA monta o roteiro dia a dia, que fica salvo na conta. Inclui chat de dúvidas.',
-    layers: ['travel'],
-    themes: 'dark',
+    layers: ['_ai', 'travel'],
     defaultSlug: 'meu-planejador',
     stack: ['Next.js 15', 'Convex', 'Clerk', 'Gemini', 'TypeScript'],
     usesAiAtRuntime: true,

@@ -4,22 +4,22 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
+import { PAY_ON_DELIVERY } from "@/convex/payOptions";
 import { useBag } from "@/components/BagContext";
 import { Quantity } from "@/components/BagSheet";
+import { Empty, ScreenHead } from "@/components/Traco";
 import SignInGate from "@/components/SignInGate";
 import { usePayOnline } from "@/components/payOnline";
 import { brl, errorText } from "@/lib/format";
 
-const ON_DELIVERY = ["Pix", "Cartão", "Dinheiro"];
-
 export default function CheckoutPage() {
   const router = useRouter();
-  const { lines, subtotal, clear } = useBag();
+  const { lines, loading, subtotal, clear } = useBag();
   const settings = useQuery(api.settings.get);
   const create = useMutation(api.orders.create);
   const payOnline = usePayOnline();
   const [mode, setMode] = useState<"delivery" | "pickup">("delivery");
-  const [pay, setPay] = useState(payOnline ? "online" : ON_DELIVERY[0]);
+  const [pay, setPay] = useState(payOnline ? "online" : PAY_ON_DELIVERY[0]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -53,12 +53,11 @@ export default function CheckoutPage() {
 
   return (
     <div className="wrap page narrow stack">
-      <h1>Finalizar pedido</h1>
-      {lines.length === 0 && !busy ? (
-        <div className="panel stack" style={{ justifyItems: "start" }}>
-          <p>Sua sacola está vazia.</p>
-          <Link href="/" className="btn">Ver cardápio</Link>
-        </div>
+      <ScreenHead>Finalizar pedido</ScreenHead>
+      {loading ? (
+        <p className="muted" role="status">Carregando…</p>
+      ) : lines.length === 0 && !busy ? (
+        <Empty action={<Link href="/" className="btn">Ver cardápio</Link>}>Sua sacola está vazia.</Empty>
       ) : (
         <SignInGate reason="Entre na sua conta para fazer o pedido e acompanhar o preparo ao vivo.">
           <form onSubmit={submit} className="stack">
@@ -82,10 +81,10 @@ export default function CheckoutPage() {
             {mode === "delivery" && <label className="field">Endereço de entrega<input name="address" required maxLength={240} autoComplete="street-address" placeholder="Rua, número, complemento e bairro" /></label>}
             <label className="field">Observações (opcional)<textarea name="note" maxLength={300} placeholder="Ex.: sem cebola, troco para 100" /></label>
             <div className="stack" role="group" aria-label="Forma de pagamento">
-              <h2 style={{ fontSize: "1.2rem" }}>Pagamento</h2>
+              <h2>Pagamento</h2>
               <div className="row">
                 {payOnline && <button type="button" className="chip" aria-pressed={pay === "online"} onClick={() => setPay("online")}>Pagar agora</button>}
-                {ON_DELIVERY.map((p) => (
+                {PAY_ON_DELIVERY.map((p) => (
                   <button key={p} type="button" className="chip" aria-pressed={pay === p} onClick={() => setPay(p)}>{p} {mode === "delivery" ? "na entrega" : "na retirada"}</button>
                 ))}
               </div>

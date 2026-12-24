@@ -3,6 +3,7 @@
  * - Em desenvolvimento serve a interface via Vite; com --prod serve a pasta dist/.
  * - Expõe só endpoints de geração com entrada validada: não é um proxy aberto da Gemini.
  */
+import { isMood } from '../shared/moods';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -111,7 +112,7 @@ const parseStudio = (value: any, request: GenerationRequest): Studio => {
   };
 };
 
-const isBrand = (b: any): b is Brand => b && typeof b.name === 'string' && typeof b.palette?.accent === 'string';
+const isBrand = (b: any): b is Brand => b && typeof b.name === 'string' && isMood(b.mood);
 const isProduct = (p: any): p is Product => p && typeof p.name === 'string' && typeof p.category === 'string';
 
 app.get('/api/health', (_req, res) => {

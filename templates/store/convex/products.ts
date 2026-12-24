@@ -1,5 +1,5 @@
 import { query, mutation, internalMutation } from "./_generated/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { requireAdmin } from "./authz";
 import { SEED_PRODUCTS } from "./seedData";
 import { productAttributes } from "./schema";
@@ -29,8 +29,8 @@ const productFields = {
 };
 
 const validate = (p: { price?: number; stock?: number }) => {
-  if (p.price !== undefined && (!Number.isFinite(p.price) || p.price <= 0)) throw new Error("Preço inválido.");
-  if (p.stock !== undefined && (!Number.isInteger(p.stock) || p.stock < 0)) throw new Error("Estoque inválido.");
+  if (p.price !== undefined && (!Number.isFinite(p.price) || p.price <= 0)) throw new ConvexError("Preço inválido.");
+  if (p.stock !== undefined && (!Number.isInteger(p.stock) || p.stock < 0)) throw new ConvexError("Estoque inválido.");
 };
 
 export const add = mutation({
@@ -48,14 +48,20 @@ export const update = mutation({
     name: v.optional(v.string()),
     price: v.optional(v.number()),
     stock: v.optional(v.number()),
+    /** Estoque que o painel mostrava ao abrir a edição. */
+    previousStock: v.optional(v.number()),
     description: v.optional(v.string()),
     category: v.optional(v.string()),
     imageUrl: v.optional(v.string()),
     attributes: v.optional(productAttributes),
   },
-  handler: async (ctx, { id, ...rest }) => {
+  handler: async (ctx, { id, previousStock, ...rest }) => {
     await requireAdmin(ctx);
     validate(rest);
+    const product = await ctx.db.get(id);
+    if (!product) throw new ConvexError("Produto não encontrado.");
+    // Pedidos podem ter reservado unidades durante a edição: aplica só a diferença que o dono fez.
+    if (rest.stock !== undefined && previousStock !== undefined) rest.stock = Math.max(0, product.stock + rest.stock - previousStock);
     await ctx.db.patch(id, rest);
   },
 });

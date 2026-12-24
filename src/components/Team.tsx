@@ -1,7 +1,7 @@
-import { Check, ClipboardList, Eye, LayoutList, Loader2, Palette, PenLine, RotateCw, TriangleAlert } from 'lucide-react';
+import { Check, ClipboardList, Eye, LayoutList, Loader2, PenLine, RotateCw, TriangleAlert } from 'lucide-react';
 import { AGENTS, type AgentEvent, type AgentId } from '../../shared/agents';
 
-const ICONS: Record<AgentId, typeof Eye> = { strategist: ClipboardList, art: Palette, writer: PenLine, curator: LayoutList, critic: Eye };
+const ICONS: Record<AgentId, typeof Eye> = { strategist: ClipboardList, writer: PenLine, curator: LayoutList, critic: Eye };
 
 export type TeamState = Partial<Record<AgentId, AgentEvent>>;
 export const reduceTeam = (state: TeamState, e: AgentEvent): TeamState => ({ ...state, [e.agent]: e });

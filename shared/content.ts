@@ -1,5 +1,5 @@
 /**
- * Conteúdo gerado pela IA: identidade (nome, paleta, textos) e catálogo (produtos e campos próprios).
+ * Conteúdo gerado pela IA: identidade (nome, clima, textos) e catálogo (produtos e campos próprios).
  * Aqui ficam os tipos, os schemas enviados à Gemini, os prompts, a validação com zod e os dados
  * de exemplo usados quando não há IA. Servidor web, app desktop e CLI usam exatamente este código.
  *
@@ -7,25 +7,12 @@
  * para a IA e tenta de novo; se continuar errada, quem chamou recebe o erro e usa dados de exemplo.
  */
 import { z } from 'zod';
+import { ART_IDS, isArt, type ArtId } from './art';
 import { AppId, APPS } from './catalog';
 import { LIMITS } from './config';
+import { HEX, MOOD_IDS, paletteOf, type MoodId } from './moods';
 
 /* ————————————————————————— tipos ————————————————————————— */
-
-export interface Palette {
-  /** Fundo da página. */
-  background: string;
-  /** Fundo de cartões, campos e cabeçalho. */
-  surface: string;
-  /** Texto principal. */
-  text: string;
-  /** Texto secundário. */
-  muted: string;
-  /** Cor de destaque (botões, links). */
-  accent: string;
-  /** Texto sobre a cor de destaque. */
-  accentText: string;
-}
 
 export interface SiteCopy {
   heroTitle: string;
@@ -39,27 +26,12 @@ export interface Brand {
   name: string;
   tagline: string;
   description: string;
-  palette: Palette;
+  /** Clima do traço: dele sai a paleta inteira (ver moods.ts). */
+  mood: MoodId;
+  /** Cor própria da marca (#RRGGBB), no lugar da cor do clima. */
+  accent?: string;
   copy: SiteCopy;
-  style: SiteStyle;
 }
-
-/** Personalidade tipográfica e formato dos cantos. */
-export type FontStyle = 'moderna' | 'editorial' | 'amigavel' | 'marcante';
-export type CornerStyle = 'reto' | 'suave' | 'redondo';
-export interface SiteStyle {
-  font: FontStyle;
-  corners: CornerStyle;
-}
-
-export const FONT_STYLES: Record<FontStyle, { heading: string; body: string; label: string }> = {
-  moderna: { heading: 'Sora', body: 'Inter', label: 'Moderna: limpa e direta' },
-  editorial: { heading: 'Fraunces', body: 'Inter', label: 'Editorial: serifada, sofisticada' },
-  amigavel: { heading: 'Nunito', body: 'Nunito', label: 'Amigável: arredondada, próxima' },
-  marcante: { heading: 'Archivo Black', body: 'Archivo', label: 'Marcante: pesada, urbana' },
-};
-export const CORNER_RADIUS: Record<CornerStyle, string> = { reto: '3px', suave: '12px', redondo: '22px' };
-export const DEFAULT_STYLE: SiteStyle = { font: 'moderna', corners: 'suave' };
 
 /** Campo extra do produto, escolhido pela IA conforme o negócio (ex.: "Torra", "Peso"). */
 export interface ProductField {
@@ -78,6 +50,8 @@ export interface Product {
   stock: number;
   /** Só em apps de agendamento. */
   durationMinutes?: number;
+  /** Ilustração escolhida entre as prontas; sem ela, o nome e a categoria decidem (artFor). */
+  art?: ArtId;
   /** Valores dos campos extras, pela chave do campo. */
   attributes: Record<string, string | number>;
 }
@@ -103,54 +77,6 @@ export class AiValidationError extends Error {
   }
 }
 
-/* ————————————————————————— cores ————————————————————————— */
-
-const HEX = /^#[0-9a-fA-F]{6}$/;
-
-const luminance = (hex: string): number => {
-  const [r, g, b] = [1, 3, 5].map((i) => {
-    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-};
-
-/** Razão de contraste WCAG entre duas cores #RRGGBB (1 a 21). */
-export const contrast = (a: string, b: string): number => {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-};
-
-/** Regras de legibilidade que toda paleta precisa cumprir. */
-export const PALETTE_RULES: { a: keyof Palette; b: keyof Palette; min: number; label: string }[] = [
-  { a: 'text', b: 'background', min: 7, label: 'texto sobre o fundo' },
-  { a: 'text', b: 'surface', min: 4.5, label: 'texto sobre os cartões' },
-  { a: 'muted', b: 'background', min: 4.5, label: 'texto secundário sobre o fundo' },
-  { a: 'accentText', b: 'accent', min: 4.5, label: 'texto do botão sobre o destaque' },
-  { a: 'accent', b: 'background', min: 3, label: 'destaque sobre o fundo' },
-];
-const MAX_DARK_LUMINANCE = 0.06;
-const MIN_LIGHT_LUMINANCE = 0.75;
-export const isLightPalette = (p: Palette): boolean => luminance(p.background) > 0.4;
-
-const mix = (a: string, b: string, t: number): string =>
-  `#${[1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('')}`;
-
-/**
- * Conserta por cálculo o que não muda a cara da marca: o texto do botão e o texto secundário.
- * Fundo, texto e destaque são decisões do diretor de arte e continuam sujeitos à validação.
- */
-export const repairPalette = (value: unknown): unknown => {
-  const p = value as Palette;
-  if (!p || typeof p !== 'object' || ![p.background, p.text, p.muted, p.accent, p.accentText].every((c) => typeof c === 'string' && HEX.test(c))) return value;
-  const fixed = { ...p };
-  if (contrast(p.accentText, p.accent) < 4.5) {
-    fixed.accentText = ['#ffffff', '#0b0b0c'].sort((a, b) => contrast(b, p.accent) - contrast(a, p.accent))[0];
-  }
-  for (let t = 0.1; contrast(fixed.muted, p.background) < 4.5 && t <= 1; t += 0.1) fixed.muted = mix(p.muted, p.text, t);
-  return fixed;
-};
-
 /* ————————————————————————— schemas zod ————————————————————————— */
 
 const clean = (value: string, max: number) => value.replace(/\s+/g, ' ').trim().slice(0, max);
@@ -161,34 +87,13 @@ const text = (max: number) =>
     .transform((s) => clean(s, max))
     .pipe(z.string().min(1, 'não pode ficar vazio'));
 
-const hex = z
+export const AccentSchema = z
   .string({ error: 'precisa ser uma cor' })
   .trim()
   .regex(HEX, 'use o formato #RRGGBB')
   .transform((s) => s.toLowerCase());
 
-/** Apps de tema escuro só aceitam fundo escuro; os demais aceitam claro ou escuro (nunca meio-termo). */
-export const paletteSchemaFor = (themes: 'dark' | 'both') => z
-  .object({ background: hex, surface: hex, text: hex, muted: hex, accent: hex, accentText: hex })
-  .superRefine((p, ctx) => {
-    const lum = luminance(p.background);
-    if (themes === 'dark' && lum > MAX_DARK_LUMINANCE) {
-      ctx.addIssue({ code: 'custom', path: ['background'], message: 'o fundo precisa ser escuro (este template é de tema escuro)' });
-    }
-    if (themes === 'both' && lum > MAX_DARK_LUMINANCE && lum < MIN_LIGHT_LUMINANCE) {
-      ctx.addIssue({ code: 'custom', path: ['background'], message: 'o fundo precisa ser bem claro ou bem escuro, não um tom médio' });
-    }
-    for (const rule of PALETTE_RULES) {
-      const ratio = contrast(p[rule.a], p[rule.b]);
-      if (ratio < rule.min) {
-        ctx.addIssue({
-          code: 'custom',
-          path: [rule.a],
-          message: `contraste de ${rule.label} é ${ratio.toFixed(1)}:1, precisa de pelo menos ${rule.min}:1`,
-        });
-      }
-    }
-  });
+export const MoodSchema = z.enum(MOOD_IDS as [MoodId, ...MoodId[]], { error: `use um destes: ${MOOD_IDS.join(', ')}` });
 
 export const CopySchema = z.object({
   heroTitle: text(60),
@@ -198,20 +103,14 @@ export const CopySchema = z.object({
   aboutText: text(360),
 });
 
-export const StyleSchema = z.object({
-  font: z.enum(['moderna', 'editorial', 'amigavel', 'marcante'], { error: 'use moderna, editorial, amigavel ou marcante' }),
-  corners: z.enum(['reto', 'suave', 'redondo'], { error: 'use reto, suave ou redondo' }),
+export const BrandSchema = z.object({
+  name: text(40),
+  tagline: text(80),
+  description: text(200),
+  mood: MoodSchema,
+  accent: AccentSchema.optional(),
+  copy: CopySchema,
 });
-
-export const brandSchemaFor = (app: AppId) =>
-  z.object({
-    name: text(40),
-    tagline: text(80),
-    description: text(200),
-    palette: paletteSchemaFor(APPS[app].themes),
-    copy: CopySchema,
-    style: StyleSchema.default(DEFAULT_STYLE),
-  });
 
 export const ProductFieldSchema = z.object({
   key: z.string().trim().regex(/^[a-z][a-zA-Z0-9]{1,23}$/, 'use camelCase sem acentos, ex.: "pesoGramas"'),
@@ -237,6 +136,8 @@ const RawProductSchema = z.object({
     .optional()
     .catch(undefined)
     .transform((n) => (n && Number.isFinite(n) ? Math.min(240, Math.max(15, Math.round(n / 15) * 15)) : undefined)),
+  // Ilustração desconhecida não é motivo para refazer o catálogo: artFor escolhe pelo nome.
+  art: z.unknown().optional().transform((a) => (isArt(a) ? a : undefined)),
   attributes: z.array(z.object({ key: z.string(), value: z.union([z.string(), z.number()]) })).default([]),
 });
 
@@ -267,11 +168,12 @@ export const CatalogSchema = z
   .transform(
     (c): Catalog => ({
       fields: c.fields,
-      products: c.products.slice(0, LIMITS.products).map(({ attributes, durationMinutes, ...p }) => {
+      products: c.products.slice(0, LIMITS.products).map(({ attributes, durationMinutes, art, ...p }) => {
         const given = new Map(attributes.map((a) => [a.key, a.value]));
         return {
           ...p,
           ...(durationMinutes ? { durationMinutes } : {}),
+          ...(art ? { art } : {}),
           attributes: Object.fromEntries(
             c.fields.map((f) => {
               const raw = String(given.get(f.key)).trim();
@@ -297,7 +199,7 @@ const toIssues = (error: z.ZodError): string[] =>
 
 export const parseBrand = (value: unknown, req: GenerationRequest): Brand => {
   const input = value && typeof value === 'object' && req.businessName ? { ...value, name: req.businessName } : value;
-  return parseWith(brandSchemaFor(req.app), input);
+  return parseWith(BrandSchema, input);
 };
 
 export const parseCatalog = (value: unknown): Catalog => parseWith(CatalogSchema, value);
@@ -410,6 +312,7 @@ export const CATALOG_SCHEMA: GeminiSchema = {
           category: { type: 'STRING', description: 'Categoria do item.' },
           stock: { type: 'INTEGER', description: 'Quantidade em estoque, entre 1 e 100 (use 10 se não se aplica).' },
           durationMinutes: { type: 'INTEGER', description: 'Duração em minutos; só para serviços com hora marcada.' },
+          art: { type: 'STRING', enum: ART_IDS, description: 'Ilustração pronta que mais combina com o item.' },
           attributes: {
             type: 'ARRAY',
             description: 'Um item para cada campo extra definido em "fields".',
@@ -420,7 +323,7 @@ export const CATALOG_SCHEMA: GeminiSchema = {
             },
           },
         },
-        required: ['name', 'price', 'description', 'category', 'stock', 'attributes'],
+        required: ['name', 'price', 'description', 'category', 'stock', 'art', 'attributes'],
       },
     },
   },
@@ -445,88 +348,83 @@ export const productImagePrompt = (product: Product, brand: Brand, app: AppId = 
   };
   return (
     `${scene[app] ?? `Foto de estúdio de produto para e-commerce: "${product.name}" (${product.category}). Fundo limpo e neutro, iluminação suave, sem pessoas`}. ` +
-    `Sem texto e sem logotipos. Estilo coerente com a marca "${brand.name}", cores próximas de ${brand.palette.accent}.`
+    `Sem texto e sem logotipos. Estilo coerente com a marca "${brand.name}", cores próximas de ${paletteOf(brand).accent}.`
   );
 };
 
 /* ————————————————————————— dados de exemplo ————————————————————————— */
 
-export const DEFAULT_PALETTE: Record<AppId, Palette> = {
-  store: { background: '#0b0b0c', surface: '#17171a', text: '#f5f5f5', muted: '#a3a3a3', accent: '#f5f5f5', accentText: '#0b0b0c' },
-  menu: { background: '#fffaf3', surface: '#ffffff', text: '#2a1a12', muted: '#75594a', accent: '#c2410c', accentText: '#ffffff' },
-  booking: { background: '#f7f8f6', surface: '#ffffff', text: '#17231d', muted: '#566259', accent: '#1f6f4e', accentText: '#ffffff' },
-  services: { background: '#0c1020', surface: '#161c31', text: '#eef1fb', muted: '#a3acc8', accent: '#8ea2ff', accentText: '#0a0f22' },
-  blog: { background: '#080d09', surface: '#111a13', text: '#e8f5e9', muted: '#9bb59f', accent: '#22c55e', accentText: '#04130a' },
-  travel: { background: '#07111a', surface: '#0f1c28', text: '#e6f1fb', muted: '#93a9bd', accent: '#38bdf8', accentText: '#04121c' },
+const SAMPLE: Record<AppId, { name: string; hero: string; subtitle: string; tagline: string; cta: string; mood: MoodId }> = {
+  store: { name: 'Minha Loja', hero: 'Escolhido a dedo, do jeito certo', subtitle: 'Peças que a gente usaria em casa. Escolha a sua e receba onde quiser.', tagline: 'Pouca coisa, bem escolhida', cta: 'Ver produtos', mood: 'noturno' },
+  menu: { name: 'Meu Restaurante', hero: 'A fome não espera. A cozinha também não', subtitle: 'Peça por aqui e acompanhe do fogão até a sua porta.', tagline: 'Comida feita na hora', cta: 'Ver cardápio', mood: 'brasa' },
+  booking: { name: 'Meu Estúdio', hero: 'Seu horário está esperando', subtitle: 'Escolha o serviço, o dia e a hora. Leva menos de um minuto.', tagline: 'Hora marcada, sem espera', cta: 'Agendar horário', mood: 'cereja' },
+  services: { name: 'Meus Serviços', hero: 'Conte o problema. A gente resolve', subtitle: 'Peça um orçamento agora e receba uma resposta de gente de verdade.', tagline: 'Serviço bem feito', cta: 'Pedir orçamento', mood: 'mel' },
+  blog: { name: 'Meu Blog', hero: 'Animes e jogos para a próxima madrugada', subtitle: 'Resenhas curtas, sugestões certeiras e um gato que não dorme.', tagline: 'Animes e jogos sem enrolação', cta: 'Ler posts', mood: 'noturno' },
+  travel: { name: 'Meu Roteiro', hero: 'Diga para onde. O roteiro sai pronto', subtitle: 'Conte o destino, os dias e o que você gosta. A gente organiza a viagem.', tagline: 'Viagens dia a dia', cta: 'Planejar viagem', mood: 'mare' },
 };
 
-const SAMPLE: Record<AppId, { name: string; cta: string; style: SiteStyle }> = {
-  store: { name: 'Minha Loja', cta: 'Ver produtos', style: { font: 'moderna', corners: 'reto' } },
-  menu: { name: 'Meu Restaurante', cta: 'Ver cardápio', style: { font: 'amigavel', corners: 'redondo' } },
-  booking: { name: 'Meu Estúdio', cta: 'Agendar horário', style: { font: 'editorial', corners: 'suave' } },
-  services: { name: 'Meus Serviços', cta: 'Pedir orçamento', style: { font: 'moderna', corners: 'suave' } },
-  blog: { name: 'Meu Blog', cta: 'Ler posts', style: DEFAULT_STYLE },
-  travel: { name: 'Meu Roteiro', cta: 'Planejar viagem', style: DEFAULT_STYLE },
+/** Itens prontos de cada app: [nome, preço, descrição, categoria, ilustração, minutos]. */
+const SAMPLE_ITEMS: Partial<Record<AppId, [string, number, string, string, ArtId, number?][]>> = {
+  store: [
+    ['Camiseta de algodão', 79.9, 'Malha macia e corte reto. Não encolhe na lavagem.', 'Vestuário', 'camiseta'],
+    ['Tênis de todo dia', 249.9, 'Leve, com solado que segura no piso molhado.', 'Vestuário', 'tenis'],
+    ['Mochila compacta', 189.9, 'Cabe notebook de 14 polegadas e a marmita.', 'Acessórios', 'bolsa'],
+    ['Caderno pontilhado', 39.9, 'Papel grosso, 160 páginas, abre por completo.', 'Papelaria', 'livro'],
+    ['Vaso com suculenta', 54.9, 'Pede pouca água e gosta de janela.', 'Casa', 'planta'],
+    ['Caixa presente', 129.9, 'Três itens da loja, embalados e com cartão.', 'Presentes', 'presente'],
+  ],
+  menu: [
+    ['Smash da casa', 32.9, 'Dois discos na chapa, queijo derretido, picles e molho no pão macio.', 'Principais', 'hamburguer'],
+    ['Pizza margherita', 54.9, 'Molho de tomate, muçarela, manjericão e borda alta.', 'Principais', 'pizza'],
+    ['Bowl de frango', 36.9, 'Arroz, frango grelhado, legumes tostados e molho cítrico.', 'Principais', 'prato'],
+    ['Batata rústica', 22.9, 'Crocante por fora, com alecrim e páprica.', 'Para acompanhar', 'porcao'],
+    ['Limonada da casa', 12.9, 'Limão espremido na hora, com ou sem açúcar.', 'Para acompanhar', 'bebida'],
+    ['Bolo de chocolate', 18.9, 'Fatia úmida com calda quente.', 'Para acompanhar', 'doce'],
+  ],
+  booking: [
+    ['Corte de cabelo', 70, 'Conversa rápida, corte e finalização.', 'Cabelo e barba', 'tesoura', 45],
+    ['Barba na toalha quente', 50, 'Desenho, navalha e hidratação.', 'Cabelo e barba', 'barba', 30],
+    ['Corte e barba', 110, 'Os dois no mesmo horário, sem pressa.', 'Cabelo e barba', 'tesoura', 75],
+    ['Manicure', 45, 'Cutícula, lixa e esmaltação.', 'Cuidados', 'esmalte', 45],
+    ['Limpeza de pele', 120, 'Higienização, extração e máscara calmante.', 'Cuidados', 'spa', 60],
+    ['Massagem relaxante', 140, 'Pressão média, com foco em costas e ombros.', 'Cuidados', 'spa', 60],
+  ],
+  services: [
+    ['Visita e diagnóstico', 150, 'Vamos até você, avaliamos o caso e dizemos o que precisa ser feito.', 'Primeiro passo', 'documento'],
+    ['Pequenos reparos', 220, 'Aquela lista de consertos da casa, resolvida em um dia.', 'Execução', 'ferramenta'],
+    ['Projeto completo', 1800, 'Do desenho à entrega, com prazo e etapas combinados.', 'Execução', 'casa'],
+  ],
 };
 
 /** Marca de exemplo, usada quando a IA está desligada ou indisponível. */
 export const sampleBrand = (req: GenerationRequest): Brand => {
-  const app = APPS[req.app];
   const sample = SAMPLE[req.app];
-  const name = req.businessName || sample.name;
   return {
-    name,
-    tagline: app.tagline,
+    name: req.businessName || sample.name,
+    tagline: sample.tagline,
     description: clean(req.purpose, 200),
-    palette: DEFAULT_PALETTE[req.app],
+    mood: sample.mood,
     copy: {
-      heroTitle: name,
-      heroSubtitle: app.tagline,
+      heroTitle: sample.hero,
+      heroSubtitle: sample.subtitle,
       ctaLabel: sample.cta,
-      aboutTitle: 'Sobre',
+      aboutTitle: 'Quem está por trás',
       aboutText: clean(req.purpose, 360),
     },
-    style: sample.style,
   };
 };
 
-/** Catálogo de exemplo, claramente genérico, para quando não há IA. */
-export const sampleCatalog = (app: AppId = 'store'): Catalog => {
-  const def = APPS[app].catalog ?? APPS.store.catalog!;
-  const label = def.one[0].toUpperCase() + def.one.slice(1);
-  return {
-    fields: [],
-    products: [49.9, 89.9, 129.9, 199.9].map((price, i) => ({
-      name: `${label} de exemplo ${i + 1}`,
-      price,
-      description: 'Edite este item no painel admin.',
-      category: 'Exemplo',
-      stock: 10,
-      ...(def.withDuration ? { durationMinutes: 30 * (1 + (i % 3)) } : {}),
-      attributes: {},
-    })),
-  };
-};
-
-/** Imagem SVG de placeholder (honesta: diz que é um placeholder). */
-export const placeholderSvg = (label: string, accent: string, background = '#111827'): string => {
-  const safe = label.replace(/[<>&"']/g, '').slice(0, 40);
-  const color = HEX.test(accent) ? accent : '#9ca3af';
-  const bg = HEX.test(background) ? background : '#111827';
-  // Composição abstrata variada pelo nome, para o catálogo não parecer repetido.
-  let seed = 7;
-  for (const ch of label) seed = (seed * 31 + ch.charCodeAt(0)) % 9973;
-  const x = 120 + (seed % 360);
-  const y = 110 + (seed % 240);
-  const rot = seed % 90;
-  const initial = (safe.trim()[0] ?? '?').toUpperCase();
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
-  <title>${safe} (imagem provisória)</title>
-  <rect width="600" height="600" fill="${bg}"/>
-  <rect width="600" height="600" fill="${color}" opacity="0.14"/>
-  <circle cx="${x}" cy="${y}" r="${150 + (seed % 90)}" fill="${color}" opacity="0.22"/>
-  <rect x="${600 - x - 110}" y="${600 - y - 90}" width="220" height="220" rx="36" fill="${color}" opacity="0.18" transform="rotate(${rot} ${600 - x} ${600 - y})"/>
-  <text x="300" y="372" text-anchor="middle" font-family="Georgia, serif" font-size="220" font-weight="700" fill="${color}">${initial}</text>
-</svg>
-`;
-};
+/** Catálogo pronto para quando não há IA: genérico, mas com cara de negócio de verdade. */
+export const sampleCatalog = (app: AppId = 'store'): Catalog => ({
+  fields: [],
+  products: (SAMPLE_ITEMS[app] ?? SAMPLE_ITEMS.store!).map(([name, price, description, category, art, durationMinutes]) => ({
+    name,
+    price,
+    description,
+    category,
+    stock: 10,
+    art,
+    ...(durationMinutes ? { durationMinutes } : {}),
+    attributes: {},
+  })),
+});

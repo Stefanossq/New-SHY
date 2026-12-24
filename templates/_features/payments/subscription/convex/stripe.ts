@@ -2,7 +2,8 @@
 import Stripe from "stripe";
 import { action, internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
+import { LIVE } from "./subscriptions";
 import { SITE } from "../src/lib/site";
 import { PLAN } from "../src/lib/plan";
 
@@ -20,7 +21,23 @@ export const createSubscriptionCheckout = action({
   args: {},
   handler: async (ctx): Promise<string> => {
     const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("Faça login para assinar.");
+    if (!identity) throw new ConvexError("Faça login para assinar.");
+    const clerkId = identity.subject;
+    let customer = await ctx.runQuery(internal.subscriptions.customerFor, { clerkId });
+    if (!customer) {
+      // A chave de idempotência faz dois cliques simultâneos receberem o mesmo cliente.
+      customer = (await stripe().customers.create({ email: identity.email, metadata: { clerkId } }, { idempotencyKey: `cliente-${clerkId}` })).id;
+      await ctx.runMutation(internal.subscriptions.saveCustomer, { clerkId, customerId: customer });
+    }
+    // Pergunta ao Stripe, não ao banco: o webhook de uma compra recente pode ainda não ter chegado.
+    const subscriptions = await stripe().subscriptions.list({ customer, status: "all", limit: 20 });
+    if (subscriptions.data.some((s) => LIVE.has(s.status))) {
+      // Quem já assina (mesmo com o cartão recusado) vai ao portal, para não ser cobrado duas vezes.
+      return (await stripe().billingPortal.sessions.create({ customer, return_url: `${siteUrl()}/premium` })).url;
+    }
+    const open = await stripe().checkout.sessions.list({ customer, status: "open", limit: 20 });
+    await Promise.allSettled(open.data.map((s) => stripe().checkout.sessions.expire(s.id)));
+
     const session = await stripe().checkout.sessions.create({
       mode: "subscription",
       line_items: [
@@ -34,9 +51,9 @@ export const createSubscriptionCheckout = action({
           },
         },
       ],
-      client_reference_id: identity.subject,
-      customer_email: identity.email,
-      subscription_data: { metadata: { clerkId: identity.subject } },
+      client_reference_id: clerkId,
+      customer,
+      subscription_data: { metadata: { clerkId } },
       success_url: `${siteUrl()}/premium?status=sucesso`,
       cancel_url: `${siteUrl()}/premium`,
     });
@@ -50,9 +67,9 @@ export const createBillingPortal = action({
   args: {},
   handler: async (ctx): Promise<string> => {
     const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("Faça login.");
+    if (!identity) throw new ConvexError("Faça login.");
     const customer = await ctx.runQuery(internal.subscriptions.customerFor, { clerkId: identity.subject });
-    if (!customer) throw new Error("Nenhuma assinatura encontrada.");
+    if (!customer) throw new ConvexError("Nenhuma assinatura encontrada.");
     const portal = await stripe().billingPortal.sessions.create({ customer, return_url: `${siteUrl()}/premium` });
     return portal.url;
   },
@@ -69,6 +86,7 @@ export const handleWebhook = internalAction({
       return { ok: false, error: `Assinatura inválida: ${(err as Error).message}` };
     }
 
+    const fetchedAt = Date.now();
     let subscription: Stripe.Subscription | null = null;
     if (event.type === "checkout.session.completed") {
       const session = event.data.object as Stripe.Checkout.Session;
@@ -76,7 +94,8 @@ export const handleWebhook = internalAction({
         subscription = await stripe().subscriptions.retrieve(session.subscription);
       }
     } else if (event.type === "customer.subscription.updated" || event.type === "customer.subscription.deleted") {
-      subscription = event.data.object as Stripe.Subscription;
+      // O Stripe não garante a ordem dos eventos: vale o estado atual, não o que veio no evento.
+      subscription = await stripe().subscriptions.retrieve((event.data.object as Stripe.Subscription).id);
     }
 
     const clerkId = subscription?.metadata?.clerkId;
@@ -86,6 +105,7 @@ export const handleWebhook = internalAction({
         stripeCustomerId: typeof subscription.customer === "string" ? subscription.customer : subscription.customer.id,
         stripeSubscriptionId: subscription.id,
         status: subscription.status,
+        fetchedAt,
       });
     }
     return { ok: true };

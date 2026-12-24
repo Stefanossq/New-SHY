@@ -1,20 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   AiValidationError,
-  DEFAULT_PALETTE,
   InputError,
-  contrast,
   generateValidated,
   normalizeRequest,
-  paletteSchemaFor,
   parseBrand,
   parseCatalog,
   parseModelJson,
-  placeholderSvg,
-  repairPalette,
   sampleBrand,
 } from '../shared/content';
-import { APPS, type AppId } from '../shared/catalog';
+import { ART_IDS, artFor, artSvg } from '../shared/art';
+import { INK, MOODS, MOOD_IDS, contrast, paletteOf } from '../shared/moods';
 import { buildTree } from '../src/lib/fileTree';
 
 const req = { app: 'store' as const, businessName: '', purpose: 'Loja de cafés especiais.' };
@@ -23,7 +19,8 @@ const goodBrand = () => ({
   name: 'Torra Sul',
   tagline: 'Café especial do Sul',
   description: 'Cafés especiais torrados na hora.',
-  palette: { background: '#120d0a', surface: '#1f1712', text: '#f6ede4', muted: '#c2b2a3', accent: '#e58e26', accentText: '#140b02' },
+  mood: 'brasa',
+  accent: '#E58E26',
   copy: { heroTitle: 'Café de verdade', heroSubtitle: 'Torrado na semana.', ctaLabel: 'Comprar', aboutTitle: 'Sobre', aboutText: 'Somos do Sul.' },
 });
 
@@ -43,36 +40,13 @@ describe('parseBrand', () => {
   it('aceita uma resposta completa e usa o nome informado pelo cliente', () => {
     const brand = parseBrand(goodBrand(), { ...req, businessName: 'Café do Sul' });
     expect(brand.name).toBe('Café do Sul');
-    expect(brand.palette.accent).toBe('#e58e26');
+    expect(brand).toMatchObject({ mood: 'brasa', accent: '#e58e26' });
     expect(brand.copy.ctaLabel).toBe('Comprar');
   });
-  it('rejeita cor fora do formato, apontando o campo', () => {
-    const bad = goodBrand();
-    bad.palette.accent = 'laranja';
-    const err = (() => { try { parseBrand(bad, req); } catch (e) { return e; } })() as AiValidationError;
-    expect(err).toBeInstanceOf(AiValidationError);
-    expect(err.issues.join()).toContain('palette.accent');
-  });
-  const issuesOf = (palette: Partial<ReturnType<typeof goodBrand>['palette']>) => {
-    const brand = goodBrand();
-    Object.assign(brand.palette, palette);
-    try {
-      parseBrand(brand, req);
-      return '';
-    } catch (e) {
-      return (e as AiValidationError).issues.join('\n');
-    }
-  };
-  it('rejeita paleta ilegível (texto escuro sobre fundo escuro)', () => {
-    expect(issuesOf({ text: '#3a2f28' })).toMatch(/contraste de texto sobre o fundo é 1\.\d:1/);
-  });
-  it('rejeita fundo claro (os templates são de tema escuro)', () => {
-    expect(issuesOf({ background: '#ffffff', text: '#111111' })).toContain('fundo precisa ser escuro');
-  });
-  it('aceita fundo claro onde o template permite, mas não tom médio', () => {
-    const light = { background: '#fffaf3', surface: '#ffffff', text: '#2a1a12', muted: '#75594a', accent: '#c2410c', accentText: '#ffffff' };
-    expect(parseBrand({ ...goodBrand(), palette: light }, { ...req, app: 'menu' }).palette.background).toBe('#fffaf3');
-    expect(() => parseBrand({ ...goodBrand(), palette: { ...light, background: '#b08d6a', text: '#000000' } }, { ...req, app: 'menu' })).toThrow('bem claro ou bem escuro');
+  it('rejeita clima inventado e cor fora do formato, apontando o campo', () => {
+    const issues = (patch: object) => { try { parseBrand({ ...goodBrand(), ...patch }, req); return ''; } catch (e) { return (e as AiValidationError).issues.join(); } };
+    expect(issues({ mood: 'neon' })).toContain('mood: use um destes: noturno');
+    expect(issues({ accent: 'laranja' })).toContain('accent: use o formato #RRGGBB');
   });
   it('rejeita textos faltando', () => {
     const bad = goodBrand() as any;
@@ -81,19 +55,16 @@ describe('parseBrand', () => {
   });
 });
 
-describe('repairPalette', () => {
-  it('ajusta texto do botão e secundário, sem tocar nas cores da marca', () => {
-    const p = { background: '#fffaf3', surface: '#ffffff', text: '#2a1a12', muted: '#c9b8aa', accent: '#e2571e', accentText: '#ffffff' };
-    const fixed = repairPalette(p) as typeof p;
-    expect(paletteSchemaFor('both').safeParse(p).success).toBe(false);
-    expect(paletteSchemaFor('both').safeParse(fixed).success).toBe(true);
-    expect(fixed).toMatchObject({ background: p.background, text: p.text, accent: p.accent });
+describe('climas', () => {
+  it.each(MOOD_IDS)('%s é legível', (id) => {
+    const p = MOODS[id].palette;
+    expect(contrast(p.text, p.background)).toBeGreaterThan(7);
+    expect(contrast(p.text, p.surface)).toBeGreaterThan(7);
+    expect(contrast(p.muted, p.surface)).toBeGreaterThan(4.5);
+    expect(contrast(p.accentText, p.accent)).toBeGreaterThan(4.5);
   });
-});
-
-describe('paletas padrão', () => {
-  it.each(Object.entries(DEFAULT_PALETTE))('%s passa nas regras de contraste', (app, palette) => {
-    expect(paletteSchemaFor(APPS[app as AppId].themes).safeParse(palette).success).toBe(true);
+  it.each(['#000000', '#1a0033', '#7a0010', '#ffffff', '#00ff00'])('a cor da marca %s sempre fica legível', (accent) => {
+    expect(contrast(paletteOf({ mood: 'noturno', accent }).accent, INK)).toBeGreaterThanOrEqual(4.5);
   });
   it('contraste segue a fórmula WCAG', () => {
     expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 0);
@@ -137,17 +108,17 @@ describe('generateValidated', () => {
   const noWait = () => Promise.resolve();
   it('devolve os erros para a IA e aceita a resposta corrigida', async () => {
     const prompts: string[] = [];
-    const answers = [{ ...goodBrand(), palette: { ...goodBrand().palette, accent: 'laranja' } }, goodBrand()];
+    const answers = [{ ...goodBrand(), accent: 'laranja' }, goodBrand()];
     const brand = await generateValidated({
       prompt: 'P',
       call: async (p) => { prompts.push(p); return answers.shift(); },
       parse: (raw) => parseBrand(raw, req),
       wait: noWait,
     });
-    expect(brand.palette.accent).toBe('#e58e26');
+    expect(brand.accent).toBe('#e58e26');
     expect(prompts).toHaveLength(2);
     expect(prompts[1]).toContain('foi rejeitada');
-    expect(prompts[1]).toContain('palette.accent');
+    expect(prompts[1]).toContain('accent: use');
   });
   it('tenta de novo em falha passageira (503) e desiste após o limite', async () => {
     let calls = 0;
@@ -170,11 +141,14 @@ describe('generateValidated', () => {
   });
 });
 
-describe('placeholderSvg', () => {
-  it('não permite injetar marcação', () => {
-    const svg = placeholderSvg('<script>alert(1)</script>', '#fff"/><script>');
-    expect(svg).not.toContain('<script>');
-    expect(svg).toContain('imagem provisória');
+describe('ilustrações', () => {
+  it('escolhe pelo nome, respeita a escolha da IA e ignora escolha inválida', () => {
+    expect(artFor({ name: 'Pizza margherita', category: 'Pizzas' }, 'menu')).toBe('pizza');
+    expect(artFor({ name: 'Combo da casa', category: 'Lanches', art: 'cafe' }, 'menu')).toBe('cafe');
+    expect(ART_IDS).toContain(artFor({ name: 'Xyz', category: 'Xyz', art: '<script>' }, 'services'));
+  });
+  it('desenha todas sem valor faltando', () => {
+    for (const id of ART_IDS) expect(artSvg(id, MOODS.mel.palette, 2), id).not.toMatch(/undefined|NaN/);
   });
 });
 

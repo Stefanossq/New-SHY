@@ -1,5 +1,5 @@
 import { mutation, query } from "./_generated/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { requireUser } from "./authz";
 import { assertCanSaveTrip } from "./plan";
 
@@ -14,7 +14,7 @@ export const createTrip = mutation({
   },
   handler: async (ctx, args) => {
     const identity = await requireUser(ctx);
-    if (args.itinerary.length > 100_000) throw new Error("Roteiro grande demais.");
+    if (args.itinerary.length > 100_000) throw new ConvexError("Roteiro grande demais.");
     await assertCanSaveTrip(ctx, identity.subject);
     await ctx.db.insert("trips", { ...args, userId: identity.subject });
   },
@@ -25,7 +25,7 @@ export const deleteTrip = mutation({
   handler: async (ctx, { id }) => {
     const identity = await requireUser(ctx);
     const trip = await ctx.db.get(id);
-    if (!trip || trip.userId !== identity.subject) throw new Error("Roteiro não encontrado.");
+    if (!trip || trip.userId !== identity.subject) throw new ConvexError("Roteiro não encontrado.");
     await ctx.db.delete(id);
   },
 });

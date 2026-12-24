@@ -1,3 +1,4 @@
+import { ConvexError } from "convex/values";
 import { query, QueryCtx, MutationCtx, ActionCtx } from "./_generated/server";
 
 type AnyCtx = QueryCtx | MutationCtx | ActionCtx;
@@ -11,7 +12,7 @@ const adminIds = (): string[] =>
 
 export async function requireUser(ctx: AnyCtx) {
   const identity = await ctx.auth.getUserIdentity();
-  if (!identity) throw new Error("Faça login para continuar.");
+  if (!identity) throw new ConvexError("Faça login para continuar.");
   return identity;
 }
 
@@ -23,7 +24,7 @@ export async function isAdmin(ctx: AnyCtx): Promise<boolean> {
 export async function requireAdmin(ctx: AnyCtx) {
   const identity = await requireUser(ctx);
   if (!adminIds().includes(identity.subject)) {
-    throw new Error("Acesso restrito a administradores (configure ADMIN_USER_IDS no Convex).");
+    throw new ConvexError("Acesso restrito a administradores (configure ADMIN_USER_IDS no Convex).");
   }
   return identity;
 }

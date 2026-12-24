@@ -3,13 +3,15 @@ import { FormEvent, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { AdminGate, Tabs } from "@/components/AdminGate";
+import CatAlert from "@/components/CatAlert";
 import CatalogAdmin from "@/components/CatalogAdmin";
+import { Empty } from "@/components/Traco";
 import { brl, errorText } from "@/lib/format";
 import { Order, orderCode } from "@/lib/order";
 
 const COLUMNS: { status: Order["status"]; title: string; next?: Order["status"]; action?: string }[] = [
   { status: "received", title: "Novos", next: "preparing", action: "Começar a preparar" },
-  { status: "preparing", title: "Em preparo", next: "on_the_way", action: "Marcar como pronto" },
+  { status: "preparing", title: "Em preparo", next: "on_the_way" },
   { status: "on_the_way", title: "Pronto ou a caminho", next: "done", action: "Concluir" },
   { status: "done", title: "Últimos concluídos" },
 ];
@@ -30,8 +32,8 @@ function Ticket({ order, next, action, onMove }: { order: Order; next?: Order["s
       </p>
       {next && (
         <div className="row">
-          <button className="btn small" onClick={() => onMove(order, next)}>{action}</button>
-          <button className="btn ghost small" onClick={() => confirm(order.paid ? "Cancelar? O valor pago precisa ser devolvido por você no painel do Stripe." : "Cancelar este pedido?") && onMove(order, "cancelled")}>Cancelar</button>
+          <button className="btn small" onClick={() => onMove(order, next)}>{next === "on_the_way" ? (order.mode === "delivery" ? "Saiu para entrega" : "Pronto para retirar") : action}</button>
+          <button className="btn ghost small" onClick={() => confirm(order.paid ? "Cancelar? Você precisará devolver o valor no painel do Stripe." : "Cancelar este pedido?") && onMove(order, "cancelled")}>Cancelar</button>
         </div>
       )}
     </article>
@@ -41,26 +43,40 @@ function Ticket({ order, next, action, onMove }: { order: Order; next?: Order["s
 function Kitchen() {
   const orders = useQuery(api.orders.kitchen);
   const setStatus = useMutation(api.orders.setStatus);
+  const refunds = useQuery(api.orders.refunds);
+  const markRefunded = useMutation(api.orders.markRefunded);
   const [error, setError] = useState<string | null>(null);
   if (orders === undefined) return <p className="muted" role="status">Carregando…</p>;
   const move = (o: Order, status: Order["status"]) => setStatus({ id: o._id, status }).then(() => setError(null), (err) => setError(errorText(err)));
   return (
     <>
       {error && <p className="error" role="alert">{error}</p>}
-      <div className="board" aria-live="polite">
+      {refunds?.map((o) => (
+        <div key={o._id} className="notice row between">
+          <span>Devolva {brl(o.total)} a {o.customerName} ({orderCode(o._id)}) no painel do Stripe.</span>
+          <button className="btn ghost small" onClick={() => markRefunded({ id: o._id })}>Já devolvi</button>
+        </div>
+      ))}
+      <div className="board">
         {COLUMNS.map((c) => {
           const list = orders.filter((o) => o.status === c.status);
           return (
             <section key={c.status}>
               <h2>{c.title}<span className="muted">{list.length}</span></h2>
               {list.map((o) => <Ticket key={o._id} order={o} next={c.next} action={c.action} onMove={move} />)}
-              {list.length === 0 && <p className="small muted" style={{ padding: 4 }}>{c.status === "received" ? "Os pedidos aparecem aqui na hora." : "Nada por aqui."}</p>}
+              {list.length === 0 && <Empty tight>{c.status === "received" ? "Os pedidos aparecem aqui na hora." : "Nada por aqui."}</Empty>}
             </section>
           );
         })}
       </div>
     </>
   );
+}
+
+/** Montado em qualquer seção: o aviso não depende de a cozinha estar aberta. */
+function NewOrderAlert() {
+  const orders = useQuery(api.orders.kitchen);
+  return orders ? <CatAlert ids={orders.filter((o) => o.status === "received").map((o) => o._id)} message="Chegou pedido novo!" /> : null;
 }
 
 function Settings() {
@@ -100,8 +116,8 @@ function Settings() {
 export default function AdminPage() {
   return (
     <AdminGate>
-      <div className="wrap page" style={{ maxWidth: 1400 }}>
-        <h1 style={{ fontSize: "2.4rem" }}>Painel</h1>
+      <div className="wrap page" style={{ maxWidth: 1600 }}>
+        <NewOrderAlert />
         <Tabs tabs={[
           { label: "Cozinha", content: <Kitchen /> },
           { label: "Cardápio", content: <CatalogAdmin /> },

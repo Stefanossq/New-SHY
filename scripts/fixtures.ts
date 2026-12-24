@@ -1,5 +1,5 @@
 /**
- * Conteúdo fixo que imita uma resposta da IA (paleta própria, textos e campos extras),
+ * Conteúdo fixo que imita uma resposta da IA (clima e cor próprios, textos e campos extras),
  * passando pela mesma validação zod. Usado pela verificação do CI e pelos testes,
  * para que os caminhos personalizados pela IA também sejam compilados e testados.
  */
@@ -11,7 +11,8 @@ export const fixtureBrand = (app: AppId, businessName = 'Loja Teste'): Brand => 
   return parseBrand(
     {
       ...base,
-      palette: { background: '#120d0a', surface: '#1f1712', text: '#f6ede4', muted: '#c2b2a3', accent: '#e58e26', accentText: '#140b02' },
+      mood: 'mel',
+      accent: '#e58e26',
       copy: {
         heroTitle: `${base.name}: verificação`,
         heroSubtitle: 'Texto de subtítulo gerado para a verificação do CI.',

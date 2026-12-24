@@ -3,6 +3,8 @@ import { v } from "convex/values";
 
 // Tabelas do módulo de assinatura (Stripe).
 export const paymentTables = {
+  /** Um cliente do Stripe por pessoa, criado antes da primeira compra. */
+  stripeCustomers: defineTable({ clerkId: v.string(), customerId: v.string() }).index("by_clerk", ["clerkId"]),
   subscriptions: defineTable({
     clerkId: v.string(),
     stripeCustomerId: v.string(),

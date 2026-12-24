@@ -1,37 +1,29 @@
 'use client';
-import React from 'react';
+import Link from 'next/link';
+import { Plus } from 'lucide-react';
 import { useCart } from '@/context/CartContext';
 import { Product, formatBRL } from '@/types';
-import styles from './ProductCard.module.css';
-import Link from 'next/link';
-import { Eye } from 'lucide-react';
 
 export default function ProductCard({ product }: { product: Product }) {
   const { addToCart } = useCart();
-
   return (
-    <div className={styles.card}>
-      <Link href={`/product/${product._id}`} className={styles.imageLink}>
-        <div className={styles.imageContainer}>
-          <img src={product.imageUrl || "/images/placeholder.svg"} alt={product.name} className={styles.image} />
-          <div className={styles.overlay}>
-            <span className={styles.viewText}><Eye size={16} /> Ver Detalhes</span>
+    <article className="card">
+      <div className="card-in">
+        <Link href={`/product/${product._id}`} className="shot" tabIndex={-1} aria-hidden="true">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={product.imageUrl || '/images/placeholder.svg'} alt="" loading="lazy" />
+        </Link>
+        <div className="body">
+          <h3><Link href={`/product/${product._id}`}>{product.name}</Link></h3>
+          <p>{product.category}</p>
+          <div className="row between">
+            <span className="price">{formatBRL(product.price)}</span>
+            <button className="btn small" disabled={product.stock < 1} onClick={() => addToCart(product._id)} aria-label={product.stock < 1 ? `${product.name}: esgotado` : `Adicionar ${product.name}`}>
+              {product.stock < 1 ? 'Esgotado' : <><Plus size={16} /> Adicionar</>}
+            </button>
           </div>
         </div>
-      </Link>
-      
-      <div className={styles.info}>
-        <Link href={`/product/${product._id}`}>
-            <h3 className={styles.title}>{product.name}</h3>
-        </Link>
-        <p className={styles.price}>{formatBRL(product.price)}</p>
-        <button 
-          className={styles.button}
-          onClick={() => addToCart(product._id)}
-        >
-          Adicionar
-        </button>
       </div>
-    </div>
+    </article>
   );
 }

@@ -1,6 +1,6 @@
 import { internalMutation, mutation } from "./_generated/server";
 import { v } from "convex/values";
-import { requireAdmin } from "./authz";
+import { requireAdmin, requireUser } from "./authz";
 
 // --- Internal Mutations (Uso interno/AI) ---
 
@@ -22,7 +22,7 @@ export const savePost = internalMutation({
   handler: async (ctx, args) => {
     const existing = await ctx.db
       .query("posts")
-      .filter((q) => q.eq(q.field("jikan_id"), args.jikan_id))
+      .withIndex("by_jikan", (q) => q.eq("jikan_id", args.jikan_id))
       .first();
 
     if (existing) {
@@ -112,10 +112,14 @@ export const logAudit = internalMutation({
 export const likePost = mutation({
   args: { id: v.id("posts") },
   handler: async (ctx, args) => {
+    const identity = await requireUser(ctx);
     const post = await ctx.db.get(args.id);
     if (!post) return;
-    // Incrementa like atomicamente
-    await ctx.db.patch(args.id, { likes: (post.likes || 0) + 1 });
+    // Uma curtida por pessoa; curtir de novo desfaz.
+    const mine = await ctx.db.query("postLikes").withIndex("by_post_user", (q) => q.eq("postId", args.id).eq("clerkId", identity.subject)).first();
+    if (mine) await ctx.db.delete(mine._id);
+    else await ctx.db.insert("postLikes", { postId: args.id, clerkId: identity.subject });
+    await ctx.db.patch(args.id, { likes: Math.max(0, (post.likes ?? 0) + (mine ? -1 : 1)) });
   },
 });
 

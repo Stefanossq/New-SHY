@@ -1,16 +1,7 @@
-import { TriangleAlert } from 'lucide-react';
-import { APPS } from '../../shared/catalog';
-import { FONT_STYLES, paletteSchemaFor, type Brand, type CornerStyle, type FontStyle, type Palette, type SiteCopy } from '../../shared/content';
+import type { Brand, SiteCopy } from '../../shared/content';
+import { MOODS, MOOD_IDS, paletteOf } from '../../shared/moods';
 import type { Project } from '../lib/generate';
 
-const COLORS: { key: keyof Palette; label: string }[] = [
-  { key: 'background', label: 'Fundo' },
-  { key: 'surface', label: 'Cartões' },
-  { key: 'text', label: 'Texto' },
-  { key: 'muted', label: 'Texto secundário' },
-  { key: 'accent', label: 'Destaque' },
-  { key: 'accentText', label: 'Texto do botão' },
-];
 const COPY: { key: keyof SiteCopy; label: string; max: number; long?: boolean }[] = [
   { key: 'heroTitle', label: 'Título', max: 60 },
   { key: 'heroSubtitle', label: 'Subtítulo', max: 160, long: true },
@@ -22,43 +13,35 @@ const COPY: { key: keyof SiteCopy; label: string; max: number; long?: boolean }[
 /** Ajuste fino à mão: a prévia acompanha cada mudança. */
 export default function BrandEditor({ project, onChange }: { project: Project; onChange: (patch: Partial<Brand>) => void }) {
   const { brand } = project.studio;
-  const check = paletteSchemaFor(APPS[project.input.app].themes).safeParse(brand.palette);
   return (
     <div className="space-y-7">
       <label className="block">Nome<input className="gp-input mt-1" value={brand.name} maxLength={40} onChange={(e) => onChange({ name: e.target.value })} /></label>
 
       <fieldset>
-        <legend className="gp-title text-2xl">Cores</legend>
-        <div className="mt-3 grid grid-cols-2 gap-3">
-          {COLORS.map(({ key, label }) => (
-            <label key={key} className="flex items-center gap-3 leading-tight">
-              <input type="color" value={brand.palette[key]} onChange={(e) => onChange({ palette: { ...brand.palette, [key]: e.target.value } })} className="h-10 w-10 shrink-0 cursor-pointer rounded-xl border-[3px] border-ink bg-transparent" />
-              {label}
-            </label>
-          ))}
+        <legend className="gp-title text-2xl">Clima</legend>
+        <div className="mt-3 grid grid-cols-3 gap-3">
+          {MOOD_IDS.map((id) => {
+            const { palette, label } = MOODS[id];
+            const active = id === brand.mood;
+            return (
+              <button key={id} type="button" aria-pressed={active} title={MOODS[id].hint} onClick={() => onChange({ mood: id, accent: undefined })}
+                className={`overflow-hidden rounded-2xl border-[3px] text-left transition-transform hover:-translate-y-0.5 ${active ? 'border-cream' : 'border-ink'}`} style={{ background: palette.background, color: palette.text }}>
+                <svg viewBox="0 0 90 44" className="block w-full" aria-hidden="true">
+                  <circle cx="63" cy="19" r="11" fill={palette.accent} />
+                  <path d="M0 44V33c14-9 26-9 38-2 16-7 34-7 52 1v12Z" fill={palette.text} />
+                </svg>
+                <span className="block px-3 py-1.5">{label}</span>
+              </button>
+            );
+          })}
         </div>
-        {!check.success && (
-          <p className="mt-3 flex gap-2 text-warn" role="status">
-            <TriangleAlert className="mt-1 h-4 w-4 shrink-0" />
-            <span>Vai ficar difícil de ler: {check.error.issues.map((i) => i.message).join('; ')}.</span>
-          </p>
-        )}
-      </fieldset>
-
-      <fieldset className="space-y-3">
-        <legend className="gp-title text-2xl">Personalidade</legend>
-        <label className="block">Fonte
-          <select className="gp-input mt-1" value={brand.style.font} onChange={(e) => onChange({ style: { ...brand.style, font: e.target.value as FontStyle } })}>
-            {Object.entries(FONT_STYLES).map(([id, f]) => <option key={id} value={id}>{f.label}</option>)}
-          </select>
-        </label>
-        <label className="block">Cantos
-          <select className="gp-input mt-1" value={brand.style.corners} onChange={(e) => onChange({ style: { ...brand.style, corners: e.target.value as CornerStyle } })}>
-            <option value="reto">Retos</option>
-            <option value="suave">Suaves</option>
-            <option value="redondo">Redondos</option>
-          </select>
-        </label>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-3">
+            <input type="color" value={paletteOf(brand).accent} onChange={(e) => onChange({ accent: e.target.value })} className="h-10 w-10 shrink-0 cursor-pointer rounded-xl border-[3px] border-ink bg-transparent" />
+            Cor da sua marca
+          </label>
+          {brand.accent && <button type="button" className="underline underline-offset-4" onClick={() => onChange({ accent: undefined })}>Usar a do clima</button>}
+        </div>
       </fieldset>
 
       <fieldset className="space-y-3">

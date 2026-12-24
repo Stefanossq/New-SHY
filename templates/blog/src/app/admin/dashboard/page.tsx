@@ -1,176 +1,123 @@
-'use client';
-import { useQuery, useMutation, useAction } from "convex/react";
+"use client";
+import { FormEvent, useState } from "react";
+import { useAction, useMutation, useQuery } from "convex/react";
+import { Pencil, Trash2 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
-import { useState } from "react";
-import Link from "next/link";
-import { SignedIn, SignedOut, RedirectToSignIn } from "@clerk/nextjs";
+import type { Doc } from "@/convex/_generated/dataModel";
+import { AdminGate, Tabs } from "@/components/AdminGate";
+import { Empty } from "@/components/Traco";
+import { errorText } from "@/lib/errors";
 
-export default function AdminDashboard() {
-  const isAdmin = useQuery(api.authz.amIAdmin);
+function Posts() {
   const posts = useQuery(api.jikan.getPosts);
-  const auditLogs = useQuery(api.jikan.getAuditLogs);
-  const deletePost = useMutation(api.mutations.deletePost);
-  const updatePost = useMutation(api.mutations.updatePost);
-  const generateContent = useAction(api.jikan.generateContent);
-  const generateGame = useAction(api.jikan.generateGame);
-  const generatePromo = useAction(api.jikan.generatePromoVideo);
+  const remove = useMutation(api.mutations.deletePost);
+  const update = useMutation(api.mutations.updatePost);
+  const [editing, setEditing] = useState<Doc<"posts"> | null>(null);
+  const [error, setError] = useState("");
 
-  const [loading, setLoading] = useState("");
-  const [editingPost, setEditingPost] = useState<any>(null);
-
-  const handleGenerate = async (type: 'posts' | 'game' | 'promo') => {
-    setLoading(type);
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editing) return;
+    const { _id: id, title, slug, content_markdown, image_url } = editing;
     try {
-        if (type === 'posts') await generateContent();
-        if (type === 'game') await generateGame();
-        if (type === 'promo') await generatePromo();
-        alert("Comando executado com sucesso.");
-    } catch (e) {
-        alert("Erro na execução: " + e);
-    } finally {
-        setLoading("");
+      await update({ id, title, slug, content_markdown, image_url });
+      setEditing(null);
+      setError("");
+    } catch (err) {
+      setError(errorText(err));
     }
   };
 
-  const handleEdit = (post: any) => {
-      setEditingPost({ ...post });
-  };
-
-  const handleSaveUpdate = async () => {
-      if (!editingPost) return;
-      try {
-          await updatePost({
-              id: editingPost._id,
-              title: editingPost.title,
-              slug: editingPost.slug,
-              content_markdown: editingPost.content_markdown,
-              image_url: editingPost.image_url
-          });
-          setEditingPost(null);
-          alert("Post atualizado com sucesso!");
-      } catch (e) {
-          alert("Erro ao atualizar: " + e);
-      }
-  };
-
-  if (!posts || isAdmin === undefined) return <div className="container">Carregando painel...</div>;
-  if (!isAdmin) {
+  if (!posts) return <p className="muted" role="status">Carregando…</p>;
+  if (editing) {
+    const set = (patch: Partial<Doc<"posts">>) => setEditing({ ...editing, ...patch });
     return (
-      <div className="container">
-        <SignedOut><RedirectToSignIn /></SignedOut>
-        <h1>Acesso restrito</h1>
-        <p>Somente administradores (variável ADMIN_USER_IDS no Convex) acessam este painel.</p>
-      </div>
+      <form className="panel stack" onSubmit={save}>
+        <h2>Editar post</h2>
+        <label className="field">Título<input required value={editing.title} onChange={(e) => set({ title: e.target.value })} /></label>
+        <div className="two">
+          <label className="field">Endereço do post<input required value={editing.slug} onChange={(e) => set({ slug: e.target.value })} /></label>
+          <label className="field">Link da imagem<input required value={editing.image_url} onChange={(e) => set({ image_url: e.target.value })} /></label>
+        </div>
+        <label className="field">Texto (Markdown)<textarea required style={{ minHeight: 320 }} value={editing.content_markdown} onChange={(e) => set({ content_markdown: e.target.value })} /></label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="row"><button className="btn">Salvar post</button><button type="button" className="btn ghost" onClick={() => setEditing(null)}>Cancelar</button></div>
+      </form>
     );
   }
+  if (posts.length === 0) return <Empty>Nenhum post ainda. Abra “Criar com IA” e gere os primeiros.</Empty>;
+  return (
+    <ul className="list">
+      {posts.map((p) => (
+        <li key={p._id} className="panel row" style={{ padding: 14 }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={p.image_url} alt="" className="thumb" />
+          <div style={{ flex: 1, minWidth: 180 }}><h3>{p.title}</h3><p className="small muted">{new Date(p.published_date).toLocaleDateString("pt-BR")}</p></div>
+          <button className="icon-btn" onClick={() => setEditing(p)} aria-label={`Editar ${p.title}`}><Pencil size={18} /></button>
+          <button className="icon-btn" onClick={() => confirm(`Excluir “${p.title}”?`) && remove({ id: p._id })} aria-label={`Excluir ${p.title}`}><Trash2 size={18} /></button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Create() {
+  const jobs = [
+    { title: "Três posts novos", hint: "Sorteia animes e escreve uma recomendação para cada um.", run: useAction(api.jikan.generateContent) },
+    { title: "Jogo da semana", hint: "Escolhe um jogo gratuito e escreve a chamada.", run: useAction(api.jikan.generateGame) },
+    { title: "Vídeo em destaque", hint: "Troca o trailer mostrado na página de posts.", run: useAction(api.jikan.generatePromoVideo) },
+  ];
+  const [busy, setBusy] = useState("");
+  const [status, setStatus] = useState("");
+
+  const start = async (job: (typeof jobs)[number]) => {
+    setBusy(job.title);
+    setStatus("");
+    try {
+      setStatus(await job.run());
+    } catch (err) {
+      setStatus(`Não deu certo: ${errorText(err)}`);
+    } finally {
+      setBusy("");
+    }
+  };
 
   return (
-    <div className="container">
-      <SignedOut><RedirectToSignIn /></SignedOut>
-      <SignedIn>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '30px' }}>
-            <h1 style={{ color: 'var(--color-accent)' }}>ADMIN_MAINFRAME</h1>
-            <Link href="/" className="btn">VOLTAR AO SITE</Link>
+    <div className="stack">
+      {jobs.map((job) => (
+        <div key={job.title} className="panel row between">
+          <div style={{ flex: 1, minWidth: 220 }}><h3>{job.title}</h3><p className="muted">{job.hint}</p></div>
+          <button className="btn small" disabled={!!busy} onClick={() => start(job)}>{busy === job.title ? "Criando…" : "Criar"}</button>
         </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '40px' }}>
-            {/* ACTION PANEL */}
-            <div className="card">
-                <h3 style={{ marginBottom: '15px' }}>Comandos de Geração (IA)</h3>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                    <button onClick={() => handleGenerate('posts')} disabled={!!loading} className="btn">
-                        {loading === 'posts' ? "PROCESSANDO..." : "GERAR NOVOS POSTS (Jikan + Gemini)"}
-                    </button>
-                    <button onClick={() => handleGenerate('game')} disabled={!!loading} className="btn">
-                        {loading === 'game' ? "PROCESSANDO..." : "GERAR GAME DA SEMANA"}
-                    </button>
-                    <button onClick={() => handleGenerate('promo')} disabled={!!loading} className="btn">
-                         {loading === 'promo' ? "PROCESSANDO..." : "ATUALIZAR VÍDEO PROMO"}
-                    </button>
-                </div>
-            </div>
-
-            {/* AUDIT LOGS */}
-            <div className="card" style={{ maxHeight: '300px', overflowY: 'auto' }}>
-                <h3 style={{ marginBottom: '15px' }}>Logs de Auditoria</h3>
-                <div style={{ fontSize: '0.8rem', fontFamily: 'monospace' }}>
-                    {auditLogs?.map((log, i) => (
-                        <div key={i} style={{ marginBottom: '5px', paddingBottom: '5px', borderBottom: '1px solid #333' }}>
-                            <span style={{ color: log.status === 'SUCCESS' ? 'var(--color-accent)' : 'red' }}>[{log.status}]</span> {log.action}: {log.output_summary}
-                        </div>
-                    ))}
-                    {!auditLogs?.length && "Nenhum log registrado."}
-                </div>
-            </div>
-        </div>
-
-        <div className="card">
-            <h3 style={{ marginBottom: '20px' }}>Gerenciar Posts Existentes</h3>
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                <thead>
-                    <tr style={{ borderBottom: '1px solid white' }}>
-                        <th style={{ textAlign: 'left', padding: '10px' }}>Título</th>
-                        <th style={{ textAlign: 'left', padding: '10px' }}>Data</th>
-                        <th style={{ textAlign: 'right', padding: '10px' }}>Ações</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {posts.map(post => (
-                        <tr key={post._id} style={{ borderBottom: '1px solid #333' }}>
-                            <td style={{ padding: '10px' }}>{post.title}</td>
-                            <td style={{ padding: '10px' }}>{new Date(post.published_date).toLocaleDateString()}</td>
-                            <td style={{ padding: '10px', textAlign: 'right', display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
-                                <button onClick={() => handleEdit(post)} style={{ color: 'var(--color-accent)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}>
-                                    [EDITAR]
-                                </button>
-                                <button onClick={() => deletePost({ id: post._id })} style={{ color: 'red', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}>
-                                    [DELETAR]
-                                </button>
-                            </td>
-                        </tr>
-                    ))}
-                </tbody>
-            </table>
-        </div>
-
-        {/* EDIT MODAL */}
-        {editingPost && (
-            <div style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', background: 'rgba(0,0,0,0.8)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000 }}>
-                <div className="card" style={{ width: '90%', maxWidth: '600px', maxHeight: '90vh', overflowY: 'auto', border: '1px solid var(--color-accent)' }}>
-                    <h2 style={{ marginBottom: '20px', color: 'var(--color-accent)' }}>Editar Post</h2>
-                    
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-                        <div>
-                            <label style={{ display: 'block', marginBottom: '5px', fontSize: '0.9rem' }}>Título</label>
-                            <input value={editingPost.title} onChange={(e) => setEditingPost({...editingPost, title: e.target.value})} />
-                        </div>
-                        <div>
-                            <label style={{ display: 'block', marginBottom: '5px', fontSize: '0.9rem' }}>Slug (URL)</label>
-                            <input value={editingPost.slug} onChange={(e) => setEditingPost({...editingPost, slug: e.target.value})} />
-                        </div>
-                        <div>
-                            <label style={{ display: 'block', marginBottom: '5px', fontSize: '0.9rem' }}>Imagem URL</label>
-                            <input value={editingPost.image_url} onChange={(e) => setEditingPost({...editingPost, image_url: e.target.value})} />
-                        </div>
-                        <div>
-                            <label style={{ display: 'block', marginBottom: '5px', fontSize: '0.9rem' }}>Conteúdo (Markdown)</label>
-                            <textarea 
-                                value={editingPost.content_markdown} 
-                                onChange={(e) => setEditingPost({...editingPost, content_markdown: e.target.value})} 
-                                style={{ height: '200px', resize: 'vertical' }}
-                            />
-                        </div>
-                    </div>
-
-                    <div style={{ marginTop: '20px', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                        <button onClick={() => setEditingPost(null)} className="btn" style={{ borderColor: '#666', color: '#888' }}>Cancelar</button>
-                        <button onClick={handleSaveUpdate} className="btn">Salvar Alterações</button>
-                    </div>
-                </div>
-            </div>
-        )}
-
-      </SignedIn>
+      ))}
+      <p role="status">{status}</p>
     </div>
+  );
+}
+
+function Log() {
+  const logs = useQuery(api.jikan.getAuditLogs);
+  if (!logs) return <p className="muted" role="status">Carregando…</p>;
+  if (logs.length === 0) return <Empty>Nada registrado ainda.</Empty>;
+  return (
+    <ul className="list">
+      {logs.map((log) => (
+        <li key={log._id} className="panel row" style={{ padding: 16 }}>
+          <span className={log.status === "SUCCESS" ? "badge" : "error"}>{log.status === "SUCCESS" ? "Certo" : "Falhou"}</span>
+          <span style={{ flex: 1, minWidth: 200 }}>{log.output_summary}</span>
+          <span className="small muted">{new Date(log.timestamp).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export default function AdminDashboard() {
+  return (
+    <AdminGate>
+      <div className="wrap page">
+        <Tabs tabs={[{ label: "Posts", content: <Posts /> }, { label: "Criar com IA", content: <Create /> }, { label: "Registro", content: <Log /> }]} />
+      </div>
+    </AdminGate>
   );
 }

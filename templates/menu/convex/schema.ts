@@ -29,9 +29,16 @@ export default defineSchema({
     total: v.number(),
     status: orderStatus,
     paid: v.boolean(),
+    /** Página de pagamento em uso, ou a que foi paga. */
+    stripeSessionId: v.optional(v.string()),
+    /** Páginas do Stripe que já foram pagas: o mesmo aviso repetido não conta duas vezes. */
+    paidSessions: v.optional(v.array(v.string())),
+    /** Pago em dobro ou tarde demais: devolver no painel do Stripe. */
+    needsRefund: v.optional(v.boolean()),
   })
     .index("by_customer", ["clerkId"])
-    .index("by_status", ["status"]),
+    .index("by_status", ["status"])
+    .index("by_refund", ["needsRefund"]),
   settings: defineTable({
     open: v.boolean(),
     deliveryFee: v.number(),

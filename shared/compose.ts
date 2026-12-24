@@ -7,13 +7,15 @@
  * de arquivos do projeto. Roda igual no navegador, no app desktop e nos testes.
  */
 import { APPS, AppId, FEATURES, FeatureId, envFor } from './catalog';
-import { Brand, CORNER_RADIUS, FONT_STYLES, Product, ProductField, isLightPalette } from './content';
+import { ART_IDS, MOTIFS, artSvg } from './art';
+import { Brand, Product, ProductField } from './content';
+import { paletteOf } from './moods';
 
 export type FileContent = string | { base64: string };
 export type FileMap = Record<string, FileContent>;
 
 export interface ProductImage {
-  /** Extensão do arquivo: png/jpg/webp quando gerada pela IA, svg quando é placeholder. */
+  /** Extensão do arquivo: png/jpg/webp quando gerada pela IA, svg quando é ilustração pronta. */
   ext: 'png' | 'jpg' | 'webp' | 'svg';
   content: FileContent;
 }
@@ -75,10 +77,9 @@ export const SITE: SiteConfig = {
   name: ${JSON.stringify(input.brand.name)},
   tagline: ${JSON.stringify(input.brand.tagline)},
   description: ${JSON.stringify(input.brand.description)},
-  accentColor: ${JSON.stringify(input.brand.palette.accent)},
-  palette: ${nested(input.brand.palette)},
+  mood: ${JSON.stringify(input.brand.mood)},
+  palette: ${nested(paletteOf(input.brand))},
   copy: ${nested(input.brand.copy)},
-  style: ${nested({ font: input.brand.style.font, radius: CORNER_RADIUS[input.brand.style.corners], light: isLightPalette(input.brand.palette) })},
   productFields: ${nested(input.productFields ?? [])},
   features: {
     payments: ${input.features.includes('payments')},
@@ -87,34 +88,9 @@ export const SITE: SiteConfig = {
 };
 `;
 
-/** next/font exige chamadas estáticas, então o arquivo é escrito só com as fontes escolhidas. */
-export const fontsFile = (brand: Brand): string => {
-  const { heading, body } = FONT_STYLES[brand.style.font];
-  const id = (name: string) => name.replace(/ /g, '_');
-  const options = (name: string, variable: string) =>
-    `{ subsets: ["latin"], variable: "${variable}", display: "swap"${name === 'Archivo Black' ? ', weight: "400"' : ''} }`;
-  if (heading === body) {
-    return `import { ${id(body)} } from "next/font/google";
-
-const font = ${id(body)}(${options(body, '--font-heading')});
-
-/** Aplicada no <body>: fonte do texto + variável --font-heading para os títulos. */
-export const fontClass = \`\${font.variable} \${font.className}\`;
-`;
-  }
-  return `import { ${id(heading)}, ${id(body)} } from "next/font/google";
-
-const heading = ${id(heading)}(${options(heading, '--font-heading')});
-const body = ${id(body)}(${options(body, '--font-body')});
-
-/** Aplicada no <body>: fonte do texto + variável --font-heading para os títulos. */
-export const fontClass = \`\${heading.variable} \${body.className}\`;
-`;
-};
-
 const seedFile = (app: AppId, products: Product[], imageUrls: string[]): string => {
   const def = APPS[app].catalog!;
-  const rows = products.map(({ stock, ...p }, i) => ({ ...p, ...(def.withStock ? { stock } : {}), imageUrl: imageUrls[i] ?? '' }));
+  const rows = products.map(({ stock, art: _art, ...p }, i) => ({ ...p, ...(def.withStock ? { stock } : {}), imageUrl: imageUrls[i] ?? '' }));
   return `// Catálogo inicial (${def.many}). Gerado pelo Gato Pingado.
 // É inserido uma única vez com: npx convex run ${def.seed}
 export const SEED_PRODUCTS${app === 'store' ? '' : ': SeedItem[]'} = ${ts(rows)};
@@ -251,7 +227,6 @@ export const compose = (input: ComposeInput, source: FileMap): FileMap => {
 
   const normalized: ComposeInput = { ...input, features };
   files['src/lib/site.ts'] = siteFile(normalized);
-  files['src/lib/fonts.ts'] = fontsFile(input.brand);
   files['.env.local.example'] = envExample(input.app, features);
   files['README.md'] = readme(normalized);
   files['shy.json'] =
@@ -271,6 +246,10 @@ export const compose = (input: ComposeInput, source: FileMap): FileMap => {
       files[path] = image.content;
       urls.push(`/images/product-${i + 1}.${image.ext}`);
     });
+    // A coleção de ilustrações inteira vai junto, na cor da marca, para o painel oferecer a novos itens.
+    const palette = paletteOf(input.brand);
+    ART_IDS.forEach((id, i) => (files[`public/arte/${id}.svg`] = artSvg(id, palette, i)));
+    files['src/lib/arts.ts'] = `// Ilustrações do traço, disponíveis em public/arte.\nexport const ARTS: { src: string; label: string }[] = ${ts(ART_IDS.map((id) => ({ src: `/arte/${id}.svg`, label: MOTIFS[id].label })))};\n`;
     files['convex/seedData.ts'] = seedFile(input.app, products, urls);
   }
 

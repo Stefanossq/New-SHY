@@ -2,11 +2,16 @@ import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { requireAdmin, requireUser } from "./authz";
 import { readSettings } from "./settings";
+import { PAY_ON_DELIVERY } from "./payOptions";
 import { orderStatus } from "./schema";
 import { SITE } from "../src/lib/site";
 
 const MAX_LINES = 40;
 const MAX_QUANTITY = 30;
+/** Pedidos a pagar na entrega que uma conta pode ter em andamento, para trotes não lotarem a cozinha. */
+const MAX_UNPAID = 3;
+
+const ACTIVE = ["received", "preparing", "on_the_way"] as const;
 
 /**
  * Cria o pedido. O navegador manda só ids e quantidades: nomes, preços e taxa vêm do banco.
@@ -47,7 +52,13 @@ export const create = mutation({
     }
 
     const online = SITE.features.payments && !args.payOnDelivery;
-    if (!online && !args.payOnDelivery?.trim()) throw new ConvexError("Escolha a forma de pagamento.");
+    if (!online) {
+      if (!PAY_ON_DELIVERY.includes(args.payOnDelivery ?? "")) throw new ConvexError("Escolha a forma de pagamento.");
+      const recent = await ctx.db.query("orders").withIndex("by_customer", (q) => q.eq("clerkId", identity.subject)).order("desc").take(20);
+      if (recent.filter((o) => !o.paid && ACTIVE.some((s) => s === o.status)).length >= MAX_UNPAID) {
+        throw new ConvexError("Você já tem pedidos em andamento. Espere um deles chegar para fazer outro.");
+      }
+    }
     const deliveryFee = args.mode === "delivery" ? settings.deliveryFee : 0;
     return await ctx.db.insert("orders", {
       clerkId: identity.subject,
@@ -56,7 +67,7 @@ export const create = mutation({
       mode: args.mode,
       address: args.mode === "delivery" ? args.address!.trim().slice(0, 240) : undefined,
       note: args.note?.trim().slice(0, 300) || undefined,
-      payOnDelivery: online ? undefined : args.payOnDelivery!.trim().slice(0, 40),
+      payOnDelivery: online ? undefined : args.payOnDelivery,
       lines,
       deliveryFee,
       total: Math.round((subtotal + deliveryFee) * 100) / 100,
@@ -90,8 +101,6 @@ export const mine = query({
   },
 });
 
-const ACTIVE = ["received", "preparing", "on_the_way"] as const;
-
 /** Fila da cozinha, do mais antigo para o mais novo. */
 export const kitchen = query({
   args: {},
@@ -103,6 +112,23 @@ export const kitchen = query({
   },
 });
 
+/** Pagamentos que o dono precisa devolver no painel do Stripe. */
+export const refunds = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireAdmin(ctx);
+    return await ctx.db.query("orders").withIndex("by_refund", (q) => q.eq("needsRefund", true)).take(50);
+  },
+});
+
+export const markRefunded = mutation({
+  args: { id: v.id("orders") },
+  handler: async (ctx, { id }) => {
+    await requireAdmin(ctx);
+    await ctx.db.patch(id, { needsRefund: undefined });
+  },
+});
+
 export const setStatus = mutation({
   args: { id: v.id("orders"), status: orderStatus },
   handler: async (ctx, { id, status }) => {
@@ -110,6 +136,6 @@ export const setStatus = mutation({
     const order = await ctx.db.get(id);
     if (!order) throw new ConvexError("Pedido não encontrado.");
     if (order.status === "pending_payment" || status === "pending_payment") throw new ConvexError("O status de pagamento é definido pelo Stripe.");
-    await ctx.db.patch(id, { status });
+    await ctx.db.patch(id, { status, needsRefund: (status === "cancelled" && order.paid) || order.needsRefund });
   },
 });

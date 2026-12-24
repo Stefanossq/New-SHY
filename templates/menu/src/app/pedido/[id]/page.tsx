@@ -5,12 +5,16 @@ import { useState } from "react";
 import { useQuery } from "convex/react";
 import { Check } from "lucide-react";
 import { api } from "@/convex/_generated/api";
+import { Cat, type Pose, ScreenHead } from "@/components/Traco";
 import SignInGate from "@/components/SignInGate";
 import { usePayOnline } from "@/components/payOnline";
 import { brl, errorText } from "@/lib/format";
 import { Order, orderCode, statusLabel } from "@/lib/order";
 
 const STEPS: Order["status"][] = ["received", "preparing", "on_the_way", "done"];
+
+/** O gato acompanha o preparo: se assusta com o pedido novo, vigia a cozinha e dorme quando chega. */
+const POSE: Partial<Record<Order["status"], Pose>> = { received: "alerta", preparing: "espia", on_the_way: "espreita", done: "dorme" };
 
 function Tracking() {
   const { id } = useParams<{ id: string }>();
@@ -22,15 +26,13 @@ function Tracking() {
   const current = STEPS.indexOf(order.status);
   return (
     <>
-      <div>
-        <p className="muted">Pedido {orderCode(order._id)}</p>
-        <h1 aria-live="polite">{statusLabel(order)}</h1>
-      </div>
+      <div aria-live="polite"><ScreenHead sub={`Pedido ${orderCode(order._id)}`}>{statusLabel(order)}</ScreenHead></div>
+      <Cat pose={POSE[order.status] ?? "dorme"} className="track-cat" />
       {current >= 0 && (
-        <ol className="panel list">
+        <ol className="panel checks">
           {STEPS.map((status, i) => (
-            <li key={status} className="row" aria-current={i === current ? "step" : undefined} style={{ opacity: i <= current ? 1 : 0.45, fontWeight: i === current ? 700 : 400 }}>
-              <span style={{ width: 30, height: 30, borderRadius: 99, display: "grid", placeItems: "center", background: i <= current ? "var(--accent)" : "var(--border-light)", color: "var(--accent-text)" }}>
+            <li key={status} className="row" aria-current={i === current ? "step" : undefined}>
+              <span className={i <= current ? "ck" : "ck todo"}>
                 {i <= current && <Check size={17} />}
               </span>
               {statusLabel({ status, mode: order.mode })}

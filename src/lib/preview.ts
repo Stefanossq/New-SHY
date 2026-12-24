@@ -1,10 +1,11 @@
 /**
  * Prévia navegável do site gerado, em um único HTML para um iframe isolado.
- * Usa o CSS real dos templates novos (templates/_modern) e as mesmas variáveis de tema (theme.ts),
- * então cores, fontes e formas são as do projeto. Login, banco e pagamento são só encenados.
+ * Usa o CSS real dos apps gerados (traco.css), as mesmas variáveis de tema (theme.ts) e o mesmo gato,
+ * então o que aparece aqui é o que sai no projeto. Login, banco e pagamento são só encenados.
  */
 import { APPS } from '../../shared/catalog';
-import { CORNER_RADIUS, FONT_STYLES, isLightPalette, type Product } from '../../shared/content';
+import type { Product } from '../../shared/content';
+import { paletteOf } from '../../shared/moods';
 import { formatAttribute, themeVars } from '../../templates/_shared/src/lib/theme';
 import { imageUrl, type Project } from './generate';
 import { TEMPLATE_SOURCE } from './templates';
@@ -12,18 +13,29 @@ import { TEMPLATE_SOURCE } from './templates';
 const esc = (value: unknown) => String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
-/** Templates antigos têm layout próprio: a prévia mostra a marca, não a tela exata. */
-export const isExactPreview = (project: Project) => APPS[project.input.app].layers.includes('_modern');
+/** Blog e planejador têm conteúdo próprio (posts, roteiros): a prévia mostra a abertura e a marca. */
+export const isExactPreview = (project: Project) => Boolean(APPS[project.input.app].catalog);
 
 const styleAttr = (project: Project): string => {
-  const { palette, style } = project.studio.brand;
-  const vars = themeVars({ palette, style: { font: style.font, radius: CORNER_RADIUS[style.corners], light: isLightPalette(palette) } });
+  const vars = themeVars({ palette: paletteOf(project.studio.brand) });
   return Object.entries(vars)
     .map(([k, v]) => `${k.startsWith('--') ? k : k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}:${v}`)
     .join(';');
 };
 
-const ACTION: Record<string, string> = { store: 'Comprar', menu: 'Adicionar', booking: 'Agendar', services: 'Orçamento' };
+const cat = (pose: string, className = '') => {
+  const file = TEMPLATE_SOURCE[`_shared/public/gato/${pose}.webp`] as { base64: string };
+  return `<img src="data:image/webp;base64,${file.base64}" alt="" class="cat ${className}">`;
+};
+// Mesmos desenhos de templates/_shared/src/components/Traco.tsx.
+const PAW =
+  '<svg viewBox="0 0 64 64" class="paw" fill="currentColor" aria-hidden="true"><path d="M32 33c8 0 15 7 15 14 0 5-4 8-8 7-3-.6-4.5-1.6-7-1.6S28 53.4 25 54c-4 1-8-2-8-7 0-7 7-14 15-14z"/><ellipse cx="13" cy="29" rx="5.6" ry="7.4" transform="rotate(-24 13 29)"/><ellipse cx="24" cy="15" rx="6" ry="8.2" transform="rotate(-8 24 15)"/><ellipse cx="40" cy="15" rx="6" ry="8.2" transform="rotate(8 40 15)"/><ellipse cx="51" cy="29" rx="5.6" ry="7.4" transform="rotate(24 51 29)"/></svg>';
+const hill = (className: string) =>
+  `<svg viewBox="0 0 1440 120" preserveAspectRatio="none" class="${className}" aria-hidden="true"><path fill="currentColor" d="M0 62C60 34 122 30 180 50 236 22 330 20 398 54 470 40 520 46 566 66 690 40 830 34 960 44 1130 20 1300 14 1440 8V120H0Z"/></svg>`;
+const cardsHead = (title: string, peek: boolean) =>
+  `<div class="cards-head"><div class="screen-head">${PAW}<div><h2>${esc(title)}</h2></div></div>${peek ? cat('espia') : ''}</div>`;
+
+const ACTION: Record<string, string> = { store: 'Adicionar', menu: 'Adicionar', booking: 'Agendar', services: 'Orçamento' };
 const NAV: Record<string, string[]> = {
   store: ['Loja', 'Meus pedidos'],
   menu: ['Cardápio', 'Meus pedidos'],
@@ -36,11 +48,11 @@ const NAV: Record<string, string[]> = {
 const card = (project: Project, p: Product, i: number) => {
   const { app } = project.input;
   const facts = (project.studio.catalog?.fields ?? []).map((f) => `<li>${esc(f.label)}: ${esc(formatAttribute(f, p.attributes[f.key]))}</li>`).join('');
-  return `<article class="card"><img src="${esc(imageUrl(project, p))}" alt=""><div class="body"><h3>${esc(p.name)}</h3><p class="muted">${esc(p.description)}</p>${
+  return `<article class="card"><div class="card-in"><span class="shot"><img src="${esc(imageUrl(project, p))}" alt=""></span><div class="body"><h3>${esc(p.name)}</h3><p class="muted">${esc(p.description)}</p>${
     facts ? `<ul class="facts">${facts}</ul>` : ''
   }<div class="row between"><span>${app === 'services' ? '<span class="small muted">a partir de </span>' : ''}<span class="price">${brl(p.price)}</span>${
     p.durationMinutes ? `<span class="small muted"> · ${p.durationMinutes} min</span>` : ''
-  }</span><button class="btn small" data-item="${i}">${ACTION[app]}</button></div></div></article>`;
+  }</span><button class="btn small" data-item="${i}">${ACTION[app]}</button></div></div></div></article>`;
 };
 
 const catalogHtml = (project: Project): string => {
@@ -48,9 +60,9 @@ const catalogHtml = (project: Project): string => {
   const groups = new Map<string, string[]>();
   products.forEach((p, i) => groups.set(p.category, [...(groups.get(p.category) ?? []), card(project, p, i)]));
   if (project.input.app === 'services' || project.input.app === 'store') {
-    return `<h2 style="margin-bottom:24px">${project.input.app === 'store' ? 'Produtos' : 'Serviços'}</h2><div class="grid">${products.map((p, i) => card(project, p, i)).join('')}</div>`;
+    return `${cardsHead(project.input.app === 'store' ? 'Produtos' : 'Serviços', products.length > 2)}<div class="grid">${products.map((p, i) => card(project, p, i)).join('')}</div>`;
   }
-  return [...groups].map(([c, cards]) => `<section style="padding:20px 0"><h2 style="margin-bottom:18px">${esc(c)}</h2><div class="grid">${cards.join('')}</div></section>`).join('');
+  return [...groups].map(([c, cards], i) => `<section style="padding:20px 0">${cardsHead(c, i === 0 && cards.length > 2)}<div class="grid">${cards.join('')}</div></section>`).join('');
 };
 
 const extraHtml = (project: Project): string => {
@@ -96,22 +108,17 @@ document.addEventListener('click', (e) => {
 export const previewHtml = (project: Project): string => {
   const { app, features } = project.input;
   const { brand, catalog } = project.studio;
-  const { copy, style } = brand;
-  const { heading, body } = FONT_STYLES[style.font];
-  const families = [...new Set([heading, body])].map((f) => `family=${f.replace(/ /g, '+')}${f === 'Archivo Black' ? '' : ':wght@400;600;700;800'}`).join('&');
-  const photos = (catalog?.products ?? []).slice(0, 3);
-  const css = TEMPLATE_SOURCE['_modern/src/app/globals.css'] as string;
+  const { copy } = brand;
+  const css = TEMPLATE_SOURCE['_shared/src/app/traco.css'] as string;
   const hasBag = app === 'menu' || app === 'store';
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(brand.name)}</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?${families}&display=swap"><style>${css}</style></head>
-<body data-app="${app}" style="${esc(styleAttr(project))};--font-heading:'${heading}',sans-serif;font-family:'${body}',system-ui,sans-serif">
-<header class="header"><div class="wrap"><a class="brand" href="#">${esc(brand.name)}</a><nav class="nav">${NAV[app].map((n) => `<a href="#" data-scroll>${n}</a>`).join('')}</nav>${
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gochi+Hand&family=Patrick+Hand&display=swap" media="print" onload="this.media='all'"><style>${css}</style></head>
+<body data-app="${app}" style="${esc(styleAttr(project))};--hand:'Gochi Hand',cursive;--body:'Patrick Hand',cursive;font-family:var(--body)">
+<header class="header"><div class="wrap"><a class="brand" href="#">${PAW} <span>${esc(brand.name)}</span></a><nav class="nav">${NAV[app].map((n) => `<a href="#" data-scroll>${n}</a>`).join('')}</nav>${
     hasBag ? '<button class="btn small" id="bag" aria-live="polite">Sacola 0</button>' : ''
   }<button class="btn ghost small">Entrar</button></div></header>
-<main><section class="wrap hero"><div><h1>${esc(copy.heroTitle)}</h1><p>${esc(copy.heroSubtitle)}</p><button class="btn" data-scroll>${esc(copy.ctaLabel)}</button></div>${
-    photos.length === 3 ? `<div class="mosaic">${photos.map((p) => `<img src="${esc(imageUrl(project, p))}" alt="">`).join('')}</div>` : ''
-  }</section>${catalog ? `<section id="catalogo" class="wrap" style="padding-bottom:48px">${catalogHtml(project)}</section>` : ''}
-<section class="about"><div class="wrap"><h2>${esc(copy.aboutTitle)}</h2><p>${esc(copy.aboutText)}</p></div></section>${extraHtml(project)}</main>
-<footer class="footer"><div class="wrap row between"><span>${esc(brand.name)}</span><span class="small">${esc(brand.tagline)}</span></div></footer>
-${features.includes('assistant') ? '<button class="btn fab">Tirar dúvida</button>' : ''}<script>${SCRIPT}</script></body></html>`;
+<main><section class="scene"><div class="wrap"><div class="scene-copy"><h1>${esc(copy.heroTitle)}</h1><p>${esc(copy.heroSubtitle)}</p><div class="row"><button class="btn" data-scroll>${esc(copy.ctaLabel)}</button></div></div></div>${hill('scene-hill')}${cat('espreita', 'scene-cat')}</section>${catalog ? `<section id="catalogo" class="wrap" style="padding-top:40px">${catalogHtml(project)}</section>` : ''}
+${extraHtml(project)}<section class="section about"><div class="wrap">${cat('alerta')}<div><h2>${esc(copy.aboutTitle)}</h2><p>${esc(copy.aboutText)}</p></div></div></section></main>
+${hill('foot-hill')}<footer class="footer"><div class="wrap row between"><span class="brand">${PAW} ${esc(brand.name)}</span><span>${esc(brand.tagline)}</span></div></footer>
+${features.includes('assistant') ? '<button class="btn lav fab">Tirar dúvida</button>' : ''}<script>${SCRIPT}</script></body></html>`;
 };

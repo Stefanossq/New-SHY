@@ -20,6 +20,11 @@ export const createCheckout = action({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Faça login para pagar.");
     const charge = await ctx.runMutation(internal.payments.prepare, { id, clerkId: identity.subject });
+    if (charge.sessionId) {
+      const current = await stripe().checkout.sessions.retrieve(charge.sessionId);
+      if (current.status === "open" && current.url) return current.url;
+      if (current.status === "complete") throw new ConvexError("Seu pagamento está sendo confirmado. Aguarde um instante.");
+    }
     const siteUrl = env("SITE_URL").replace(/\/$/, "");
     const session = await stripe().checkout.sessions.create({
       mode: "payment",
@@ -35,6 +40,7 @@ export const createCheckout = action({
       cancel_url: `${siteUrl}${charge.returnPath}`,
     });
     if (!session.url) throw new Error("O Stripe não retornou a URL de pagamento.");
+    await ctx.runMutation(internal.payments.attach, { id, sessionId: session.id });
     return session.url;
   },
 });
@@ -57,7 +63,7 @@ export const handleWebhook = internalAction({
     const paid =
       event.type === "checkout.session.async_payment_succeeded" ||
       (event.type === "checkout.session.completed" && session.payment_status === "paid");
-    if (paid) await ctx.runMutation(internal.payments.markPaid, { id });
+    if (paid) await ctx.runMutation(internal.payments.markPaid, { id, sessionId: session.id });
     return { ok: true };
   },
 });

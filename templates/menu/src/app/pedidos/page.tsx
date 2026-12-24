@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
+import { Empty, ScreenHead } from "@/components/Traco";
 import SignInGate from "@/components/SignInGate";
 import { brl } from "@/lib/format";
 import { orderCode, statusLabel } from "@/lib/order";
@@ -9,7 +10,7 @@ import { orderCode, statusLabel } from "@/lib/order";
 function Orders() {
   const orders = useQuery(api.orders.mine);
   if (orders === undefined) return <p className="muted" role="status">Carregando…</p>;
-  if (orders.length === 0) return <p>Você ainda não fez pedidos. <Link href="/"><u>Ver o cardápio</u></Link></p>;
+  if (orders.length === 0) return <Empty action={<Link href="/" className="btn">Ver o cardápio</Link>}>Você ainda não fez pedidos.</Empty>;
   return (
     <ul className="list">
       {orders.map((o) => (
@@ -30,7 +31,7 @@ function Orders() {
 export default function OrdersPage() {
   return (
     <div className="wrap page narrow stack">
-      <h1>Meus pedidos</h1>
+      <ScreenHead>Meus pedidos</ScreenHead>
       <SignInGate reason="Entre para ver os seus pedidos."><Orders /></SignInGate>
     </div>
   );

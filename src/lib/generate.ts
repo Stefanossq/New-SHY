@@ -5,8 +5,10 @@
 import { APPS, type AppId, type FeatureId } from '../../shared/catalog';
 import { sampleStudio, type AgentEvent, type Studio } from '../../shared/agents';
 import { compose, slugify, type FileMap, type ProductImage } from '../../shared/compose';
+import { artFor, artSvg } from '../../shared/art';
+import { paletteOf } from '../../shared/moods';
 import { extFromMime } from '../../shared/api';
-import { normalizeRequest, placeholderSvg, type Brand, type GenerationRequest, type Product } from '../../shared/content';
+import { normalizeRequest, type Brand, type GenerationRequest, type Product } from '../../shared/content';
 import { aiImage, aiRefine, aiStudio, type AiStatus } from './ai';
 import { TEMPLATE_SOURCE } from './templates';
 
@@ -23,7 +25,7 @@ export interface WizardInput {
 export interface Project {
   input: WizardInput;
   studio: Studio;
-  /** Fotos feitas pela IA, pelo nome do item. Quem não tem foto usa uma imagem provisória. */
+  /** Fotos feitas pela IA, pelo nome do item. Quem não tem foto usa uma ilustração do traço. */
   photos: Record<string, { base64: string; mimeType: string }>;
   contentSource: 'ai' | 'sample';
   warnings: string[];
@@ -34,8 +36,8 @@ const requestOf = (input: WizardInput): GenerationRequest => normalizeRequest(in
 const imageOf = (project: Project, product: Product): ProductImage => {
   const photo = project.photos[product.name];
   if (photo) return { ext: extFromMime(photo.mimeType), content: { base64: photo.base64 } };
-  const { accent, surface } = project.studio.brand.palette;
-  return { ext: 'svg', content: placeholderSvg(product.name, accent, surface) };
+  const index = project.studio.catalog?.products.indexOf(product) ?? 0;
+  return { ext: 'svg', content: artSvg(artFor(product, project.input.app), paletteOf(project.studio.brand), Math.max(0, index)) };
 };
 
 /** URL da imagem de um item para mostrar no navegador. */
@@ -85,7 +87,7 @@ const takePhotos = async (project: Project, ai: AiStatus, onProgress: (message: 
     }
   };
   await Promise.all([worker(), worker()]);
-  return { ...project, photos, warnings: failure ? [...project.warnings, `Fotos: ${failure}; usei imagens provisórias.`] : project.warnings };
+  return { ...project, photos, warnings: failure ? [...project.warnings, `Fotos: ${failure}; usei as ilustrações.`] : project.warnings };
 };
 
 export const createProject = async (

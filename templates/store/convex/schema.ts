@@ -8,6 +8,7 @@ export const orderStatus = v.union(
   v.literal("placed"), // pedido feito, pagamento na entrega
   v.literal("pending_payment"), // aguardando pagamento no Stripe
   v.literal("paid"),
+  v.literal("delivered"),
   v.literal("cancelled"),
 );
 
@@ -30,12 +31,19 @@ export default defineSchema({
     rating: v.number(),
     comment: v.string(),
     createdAt: v.number(),
-  }).index("by_product", ["productId"]),
+  }).index("by_product", ["productId"])
+    .index("by_product_user", ["productId", "userId"]),
   sales: defineTable({
     userId: v.id("users"),
     total: v.number(),
     status: orderStatus,
     stripeSessionId: v.optional(v.string()),
+    /** Páginas do Stripe que já foram pagas: o mesmo aviso repetido não conta duas vezes. */
+    paidSessions: v.optional(v.array(v.string())),
+    /** Boleto ou Pix emitido, ainda não compensado: não é abandono de carrinho. */
+    awaitingPayment: v.optional(v.boolean()),
+    /** Pago em dobro, ou depois de o estoque acabar ou o pedido ser cancelado: devolver no painel do Stripe. */
+    needsRefund: v.optional(v.boolean()),
     items: v.array(
       v.object({
         productId: v.id("products"),
@@ -52,6 +60,8 @@ export default defineSchema({
     }),
   })
     .index("by_user", ["userId"])
+    .index("by_refund", ["needsRefund"])
+    .index("by_user_status", ["userId", "status"])
     .index("by_stripe_session", ["stripeSessionId"]),
   users: defineTable({
     name: v.string(),

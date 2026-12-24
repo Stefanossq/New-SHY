@@ -3,6 +3,7 @@ import { useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
+import { Cat, ScreenHead } from "@/components/Traco";
 import { errorText } from "@/lib/format";
 import { SITE } from "@/lib/site";
 
@@ -31,7 +32,8 @@ function QuoteForm() {
 
   if (state === "sent") {
     return (
-      <div className="notice stack" role="status">
+      <div className="empty" role="status">
+        <Cat pose="espia" />
         <h2>Pedido enviado</h2>
         <p>{SITE.name} recebeu a sua mensagem e vai responder no contato que você deixou.</p>
       </div>
@@ -61,7 +63,7 @@ function QuoteForm() {
 export default function QuotePage() {
   return (
     <div className="wrap page narrow stack">
-      <h1>Pedir orçamento</h1>
+      <ScreenHead sub="Conte o que precisa. Não precisa criar conta.">Pedir orçamento</ScreenHead>
       <Suspense fallback={<p className="muted">Carregando…</p>}><QuoteForm /></Suspense>
     </div>
   );

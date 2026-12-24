@@ -7,9 +7,9 @@ import { PRICE_PREFIX } from "@/lib/nav";
 export default function ItemCard({ item }: { item: Item }) {
   const facts = SITE.productFields.filter((f) => item.attributes[f.key] !== undefined && item.attributes[f.key] !== "");
   return (
-    <article className="card">
+    <article className="card"><div className="card-in">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      {item.imageUrl && <img src={item.imageUrl} alt="" loading="lazy" />}
+      {item.imageUrl && <span className="shot"><img src={item.imageUrl} alt="" loading="lazy" /></span>}
       <div className="body">
         <h3>{item.name}</h3>
         <p className="muted">{item.description}</p>
@@ -27,6 +27,6 @@ export default function ItemCard({ item }: { item: Item }) {
           <ItemAction item={item} />
         </div>
       </div>
-    </article>
+    </div></article>
   );
 }

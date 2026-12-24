@@ -1,37 +1,26 @@
 import type { CSSProperties } from "react";
 import type { SiteConfig, SiteProductField } from "./siteTypes";
 
-/**
- * Variáveis CSS da paleta, aplicadas no <body>. Cobre os nomes usados pelos
- * templates, então trocar a paleta em
- * src/lib/site.ts muda o site inteiro.
- */
-export const themeVars = ({ palette: p, style }: Pick<SiteConfig, "palette" | "style">): CSSProperties => {
-  const border = `color-mix(in srgb, ${p.text} 16%, ${p.background})`;
+/** Variáveis CSS do clima, aplicadas no <body>: trocar a paleta em src/lib/site.ts muda o site inteiro. */
+export const themeVars = ({ palette: p }: Pick<SiteConfig, "palette">): CSSProperties => {
   const vars: Record<string, string> = {
-    "--radius": style.radius,
-    // loja e apps de atendimento
+    "--ink": "#0c0b0e",
+    "--cream": p.text,
+    "--cream-2": `color-mix(in srgb, ${p.text} 88%, ${p.background})`,
+    // Mesma cor do morro desenhado nas imagens do gato.
+    "--hill": "#faf0e8",
+    "--frame": `color-mix(in srgb, ${p.text} 14%, ${p.background})`,
+    "--line": `color-mix(in srgb, ${p.text} 24%, ${p.background})`,
+    "--line-strong": `color-mix(in srgb, ${p.text} 48%, ${p.background})`,
     "--bg-main": p.background,
     "--bg-card": p.surface,
-    "--bg-input": `color-mix(in srgb, ${p.surface} 85%, ${p.text})`,
     "--text-main": p.text,
     "--text-muted": p.muted,
-    "--border-light": border,
-    "--border-focus": p.accent,
     "--accent": p.accent,
-    "--accent-hover": `color-mix(in srgb, ${p.accent} 82%, ${p.text})`,
     "--accent-text": p.accentText,
-    // blog
-    "--bg-color": p.background,
-    "--text-primary": p.text,
-    "--text-secondary": p.muted,
-    "--color-accent": p.accent,
-    "--border-color": border,
-    "--card-bg": p.surface,
-    // planejador
-    "--panel-bg": `color-mix(in srgb, ${p.surface} 70%, transparent)`,
+    "--error": "#ff9b8a",
   };
-  return { ...vars, backgroundColor: p.background, color: p.text, colorScheme: style.light ? "light" : "dark" } as CSSProperties;
+  return { ...vars, color: p.text, colorScheme: "dark" } as CSSProperties;
 };
 
 /** Valor de um campo extra formatado para exibição ("250 g", "Média"). */

@@ -3,7 +3,7 @@ import Stripe from "stripe";
 import { action, internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { Id } from "./_generated/dataModel";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 
 const env = (name: string) => {
   const value = process.env[name];
@@ -18,10 +18,19 @@ export const createCheckout = action({
   args: { orderId: v.id("sales") },
   handler: async (ctx, { orderId }): Promise<string> => {
     const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("Faça login para pagar.");
-    const order = await ctx.runQuery(internal.orders.getForPayment, { orderId, clerkId: identity.subject });
-    if (!order) throw new Error("Pedido não encontrado.");
-    if (order.status !== "pending_payment") throw new Error("Este pedido não está aguardando pagamento.");
+    if (!identity) throw new ConvexError("Faça login para pagar.");
+    const found = await ctx.runQuery(internal.orders.getForPayment, { orderId, clerkId: identity.subject });
+    if (!found) throw new ConvexError("Pedido não encontrado.");
+    const { order, staleSessions } = found;
+    if (order.status !== "pending_payment") throw new ConvexError("Este pedido não está aguardando pagamento.");
+
+    // Pedidos cancelados não podem continuar pagáveis em outra aba. Sessão já encerrada dá erro, e tudo bem.
+    await Promise.allSettled(staleSessions.map((id) => stripe().checkout.sessions.expire(id)));
+    if (order.stripeSessionId) {
+      const current = await stripe().checkout.sessions.retrieve(order.stripeSessionId);
+      if (current.status === "open" && current.url) return current.url;
+      if (current.status === "complete") throw new ConvexError("Seu pagamento está sendo confirmado. Acompanhe em Meus pedidos.");
+    }
 
     const siteUrl = env("SITE_URL").replace(/\/$/, "");
     const session = await stripe().checkout.sessions.create({
@@ -37,13 +46,16 @@ export const createCheckout = action({
       client_reference_id: orderId,
       metadata: { orderId },
       customer_email: identity.email,
-      // Sessão expira em 30 min; o webhook devolve o estoque reservado.
-      expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
+      // O mínimo do Stripe é 30 min; o webhook devolve o estoque reservado.
+      expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
       success_url: `${siteUrl}/order-confirmation?orderId=${orderId}`,
       cancel_url: `${siteUrl}/cart`,
     });
     if (!session.url) throw new Error("O Stripe não retornou a URL de pagamento.");
-    await ctx.runMutation(internal.orders.attachSession, { orderId, sessionId: session.id });
+    if (!(await ctx.runMutation(internal.orders.attachSession, { orderId, sessionId: session.id }))) {
+      await stripe().checkout.sessions.expire(session.id);
+      throw new ConvexError("Este pedido foi substituído por outro. Confira em Meus pedidos.");
+    }
     return session.url;
   },
 });
@@ -66,14 +78,15 @@ export const handleWebhook = internalAction({
       switch (event.type) {
         case "checkout.session.completed":
           // Pix e boleto ficam "unpaid" aqui e são confirmados no evento async_payment_succeeded.
-          if (session.payment_status === "paid") await ctx.runMutation(internal.orders.markPaid, { orderId });
+          if (session.payment_status === "paid") await ctx.runMutation(internal.orders.markPaid, { orderId, sessionId: session.id });
+          else await ctx.runMutation(internal.orders.markAwaiting, { orderId, sessionId: session.id });
           break;
         case "checkout.session.async_payment_succeeded":
-          await ctx.runMutation(internal.orders.markPaid, { orderId });
+          await ctx.runMutation(internal.orders.markPaid, { orderId, sessionId: session.id });
           break;
         case "checkout.session.expired":
         case "checkout.session.async_payment_failed":
-          await ctx.runMutation(internal.orders.markExpired, { orderId });
+          await ctx.runMutation(internal.orders.markExpired, { orderId, sessionId: session.id });
           break;
       }
     }

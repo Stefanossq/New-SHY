@@ -6,6 +6,7 @@ import { api } from "@/convex/_generated/api";
 import { addDays, localNow } from "@/convex/slots";
 import { AdminGate, Tabs } from "@/components/AdminGate";
 import CatalogAdmin from "@/components/CatalogAdmin";
+import { Empty } from "@/components/Traco";
 import { brl, errorText } from "@/lib/format";
 import { clock, longDate, parseClock, STATUS_LABEL } from "@/lib/time";
 
@@ -17,29 +18,36 @@ function Agenda() {
   const date = picked ?? (schedule ? localNow(Date.now(), schedule.utcOffset).date : null);
   const bookings = useQuery(api.bookings.agenda, date ? { date } : "skip");
   const setStatus = useMutation(api.bookings.setStatus);
+  const refunds = useQuery(api.bookings.refunds);
+  const markRefunded = useMutation(api.bookings.markRefunded);
   const [error, setError] = useState<string | null>(null);
   if (!date) return <p className="muted" role="status">Carregando…</p>;
-  const visible = bookings?.filter((b) => b.status !== "cancelled" || b.needsRefund);
   return (
     <div className="stack">
+      {refunds?.map((b) => (
+        <div key={b._id} className="notice row between">
+          <span>Devolva {brl(b.price)} a {b.customerName} ({b.serviceName}, {longDate(b.date)}) no painel do Stripe.</span>
+          <button className="btn ghost small" onClick={() => markRefunded({ id: b._id })}>Já devolvi</button>
+        </div>
+      ))}
       <div className="row">
         <button className="icon-btn" aria-label="Dia anterior" onClick={() => setPicked(addDays(date, -1))}><ChevronLeft /></button>
         <label className="field"><input type="date" aria-label="Dia" value={date} onChange={(e) => e.target.value && setPicked(e.target.value)} /></label>
         <button className="icon-btn" aria-label="Próximo dia" onClick={() => setPicked(addDays(date, 1))}><ChevronRight /></button>
-        <h2 style={{ fontSize: "1.2rem" }}>{longDate(date)}</h2>
+        <h2>{longDate(date)}</h2>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
-      {visible === undefined && <p className="muted" role="status">Carregando…</p>}
-      {visible?.length === 0 && <p className="muted">Nenhum horário marcado neste dia.</p>}
+      {bookings === undefined && <p className="muted" role="status">Carregando…</p>}
+      {bookings?.length === 0 && <Empty>Nenhum horário marcado neste dia.</Empty>}
       <ul className="list">
-        {visible?.map((b) => (
+        {bookings?.map((b) => (
           <li key={b._id} className="panel row between">
             <span className="price" style={{ minWidth: 110 }}>{clock(b.start)} – {clock(b.end)}</span>
             <span style={{ flex: 1, minWidth: 200 }}>
               <strong>{b.customerName}</strong> · {b.serviceName}
               <span className="small muted" style={{ display: "block" }}>{b.phone} · {brl(b.price)}{b.paid ? " (pago)" : ""}{b.note ? ` · ${b.note}` : ""}</span>
             </span>
-            <span className="badge">{b.needsRefund ? "Reembolsar no Stripe" : STATUS_LABEL[b.status]}</span>
+            <span className="badge">{STATUS_LABEL[b.status]}</span>
             {b.status === "confirmed" && (
               <span className="row">
                 {([["done", "Atendido"], ["no_show", "Faltou"], ["cancelled", "Cancelar"]] as const).map(([status, label]) => (
@@ -105,8 +113,7 @@ function Hours() {
 export default function AdminPage() {
   return (
     <AdminGate>
-      <div className="wrap page">
-        <h1 style={{ fontSize: "2.4rem" }}>Painel</h1>
+      <div className="wrap page" style={{ maxWidth: 1600 }}>
         <Tabs tabs={[
           { label: "Agenda", content: <Agenda /> },
           { label: "Serviços", content: <CatalogAdmin withDuration /> },

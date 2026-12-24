@@ -9,8 +9,19 @@ import { SITE } from "../src/lib/site";
 const HOLD_MS = 35 * 60 * 1000;
 const MAX_UPCOMING = 5;
 
-export const bookingsOn = (ctx: QueryCtx, date: string): Promise<Doc<"bookings">[]> =>
-  ctx.db.query("bookings").withIndex("by_date", (q) => q.eq("date", date)).take(500);
+const OCCUPYING = ["confirmed", "done", "no_show"] as const;
+
+/**
+ * Reservas que ocupam a agenda do dia. As canceladas e as que venceram sem pagamento ficam de fora
+ * já na leitura: se contassem para o limite, esconderiam reservas de verdade.
+ */
+export const bookingsOn = async (ctx: QueryCtx, date: string): Promise<Doc<"bookings">[]> => {
+  const groups = await Promise.all(
+    OCCUPYING.map((status) => ctx.db.query("bookings").withIndex("by_date", (q) => q.eq("date", date).eq("status", status)).take(300)),
+  );
+  const held = await ctx.db.query("bookings").withIndex("by_hold", (q) => q.eq("date", date).eq("status", "pending_payment").gt("holdUntil", Date.now())).take(300);
+  return [...groups.flat(), ...held].sort((a, b) => a.start - b.start);
+};
 
 /** Horários livres. `now` vem do navegador só para a tela; quem decide é `create`. */
 export const available = query({
@@ -44,8 +55,10 @@ export const create = mutation({
 
     // Evita que uma conta bloqueie a agenda inteira.
     const today = localNow(now, schedule.utcOffset).date;
-    const mine = await ctx.db.query("bookings").withIndex("by_customer", (q) => q.eq("clerkId", identity.subject).gte("date", today)).take(100);
-    if (mine.filter((b) => isActive(b, now) && b.status !== "done").length >= MAX_UPCOMING) {
+    const upcoming = async (status: "confirmed" | "pending_payment") =>
+      await ctx.db.query("bookings").withIndex("by_customer_status", (q) => q.eq("clerkId", identity.subject).eq("status", status).gte("date", today)).take(100);
+    const mine = [...(await upcoming("confirmed")), ...(await upcoming("pending_payment"))];
+    if (mine.filter((b) => isActive(b, now)).length >= MAX_UPCOMING) {
       throw new ConvexError(`Você já tem ${MAX_UPCOMING} horários marcados. Cancele um para marcar outro.`);
     }
 
@@ -97,6 +110,23 @@ export const agenda = query({
   handler: async (ctx, { date }) => {
     await requireAdmin(ctx);
     return await bookingsOn(ctx, date);
+  },
+});
+
+/** Pagamentos que o dono precisa devolver, de qualquer dia. */
+export const refunds = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireAdmin(ctx);
+    return await ctx.db.query("bookings").withIndex("by_refund", (q) => q.eq("needsRefund", true)).take(50);
+  },
+});
+
+export const markRefunded = mutation({
+  args: { id: v.id("bookings") },
+  handler: async (ctx, { id }) => {
+    await requireAdmin(ctx);
+    await ctx.db.patch(id, { needsRefund: undefined });
   },
 });
 

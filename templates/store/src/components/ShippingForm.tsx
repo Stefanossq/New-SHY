@@ -1,5 +1,4 @@
 'use client';
-import styles from '@/app/checkout/page.module.css';
 
 export interface ShippingAddress {
   fullName: string;
@@ -11,19 +10,17 @@ export interface ShippingAddress {
 export const emptyAddress = (fullName = ''): ShippingAddress => ({ fullName, address: '', city: '', postalCode: '' });
 
 export default function ShippingForm({ value, onChange }: { value: ShippingAddress; onChange: (v: ShippingAddress) => void }) {
-  const set = (field: keyof ShippingAddress) => (e: React.ChangeEvent<HTMLInputElement>) => onChange({ ...value, [field]: e.target.value });
+  const field = (key: keyof ShippingAddress, label: string, autoComplete: string) => (
+    <label className="field">{label}<input value={value[key]} onChange={(e) => onChange({ ...value, [key]: e.target.value })} required autoComplete={autoComplete} /></label>
+  );
   return (
     <>
-      <h2 className={styles.sectionTitle}>Entrega</h2>
-      <div className={styles.fieldGroup}>
-        <input placeholder="Nome completo" value={value.fullName} onChange={set('fullName')} required autoComplete="name" />
-      </div>
-      <div className={styles.fieldGroup}>
-        <input placeholder="Endereço" value={value.address} onChange={set('address')} required autoComplete="street-address" />
-      </div>
-      <div className={styles.row}>
-        <input placeholder="Cidade" value={value.city} onChange={set('city')} required autoComplete="address-level2" />
-        <input placeholder="CEP" value={value.postalCode} onChange={set('postalCode')} required autoComplete="postal-code" />
+      <h2>Entrega</h2>
+      {field('fullName', 'Nome completo', 'name')}
+      {field('address', 'Endereço', 'street-address')}
+      <div className="two">
+        {field('city', 'Cidade', 'address-level2')}
+        {field('postalCode', 'CEP', 'postal-code')}
       </div>
     </>
   );

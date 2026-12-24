@@ -7,6 +7,7 @@ import { Item } from "@/lib/format";
 const KEY = "sacola";
 
 interface Bag {
+  loading: boolean;
   lines: { item: Item; quantity: number }[];
   count: number;
   subtotal: number;
@@ -53,6 +54,7 @@ export function BagProvider({ children }: { children: ReactNode }) {
         return quantity > 0 ? { ...prev, [id]: Math.min(quantity, 30) } : rest;
       });
     return {
+      loading: !ready || items === undefined,
       lines,
       count: lines.reduce((n, l) => n + l.quantity, 0),
       subtotal: lines.reduce((n, l) => n + l.quantity * l.item.price, 0),
@@ -62,7 +64,7 @@ export function BagProvider({ children }: { children: ReactNode }) {
       add: (id) => setQuantities((prev) => ({ ...prev, [id]: Math.min((prev[id] ?? 0) + 1, 30) })),
       clear: () => setQuantities({}),
     };
-  }, [items, quantities, open]);
+  }, [items, quantities, open, ready]);
 
   return <BagContext.Provider value={bag}>{children}</BagContext.Provider>;
 }

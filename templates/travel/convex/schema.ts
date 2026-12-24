@@ -1,9 +1,11 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { aiUsageTable } from "./aiUsageTable";
 import { paymentTables } from "./paymentTables";
 
 export default defineSchema({
   ...paymentTables,
+  aiUsage: aiUsageTable,
   trips: defineTable({
     userId: v.string(),
     destination: v.string(),

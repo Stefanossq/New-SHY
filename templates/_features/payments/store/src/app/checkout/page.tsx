@@ -4,10 +4,11 @@ import { useAction, useMutation } from 'convex/react';
 import { RedirectToSignIn, useUser } from '@clerk/nextjs';
 import { Lock } from 'lucide-react';
 import { api } from '@/convex/_generated/api';
+import { errorText } from '@/lib/errors';
 import { useCart } from '@/context/CartContext';
 import ShippingForm, { emptyAddress } from '@/components/ShippingForm';
 import OrderSummary from '@/components/OrderSummary';
-import styles from './page.module.css';
+import { Empty, ScreenHead } from '@/components/Traco';
 
 /**
  * Checkout com Stripe: o pedido é criado no servidor (preços do banco),
@@ -15,7 +16,7 @@ import styles from './page.module.css';
  * nunca passam por este site.
  */
 export default function CheckoutPage() {
-  const { cart } = useCart();
+  const { cart, isLoading } = useCart();
   const { isSignedIn, isLoaded, user } = useUser();
   const createOrder = useMutation(api.orders.createFromCart);
   const createCheckout = useAction(api.stripe.createCheckout);
@@ -25,7 +26,9 @@ export default function CheckoutPage() {
 
   if (!isLoaded) return null;
   if (!isSignedIn) return <RedirectToSignIn />;
-  if (cart.length === 0) return <div className={styles.empty}>Carrinho vazio.</div>;
+  if (isLoading) return <p className="wrap page muted" role="status">Carregando…</p>;
+  // Depois de enviado o carrinho esvazia; a tela de confirmação já está abrindo.
+  if (cart.length === 0 && !loading) return <div className="wrap page"><Empty>Seu carrinho está vazio.</Empty></div>;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -36,24 +39,25 @@ export default function CheckoutPage() {
       const url = await createCheckout({ orderId });
       window.location.assign(url);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Não foi possível iniciar o pagamento.');
+      setError(errorText(err));
       setLoading(false);
     }
   };
 
   return (
-    <div className={styles.container}>
-      <div className={styles.grid}>
-        <form onSubmit={submit} className={styles.form}>
+    <div className="wrap page stack" style={{ gap: 28 }}>
+      <ScreenHead>Finalizar compra</ScreenHead>
+      <div className="detail" style={{ alignItems: 'start' }}>
+        <form onSubmit={submit} className="stack">
           <ShippingForm value={shipping} onChange={setShipping} />
-          <h2 className={styles.sectionTitle} style={{ marginTop: '2rem' }}>Pagamento</h2>
-          <p className={styles.note}>Você será levado ao ambiente seguro do Stripe para pagar.</p>
-          {error && <p className={styles.error}>{error}</p>}
-          <button type="submit" className="btn" style={{ width: '100%', marginTop: 20, padding: 15 }} disabled={loading}>
-            {loading ? 'Redirecionando...' : 'Ir para o pagamento'}
+          <h2 style={{ marginTop: 12 }}>Pagamento</h2>
+          <p className="muted">Você será levado ao ambiente seguro do Stripe para pagar.</p>
+          {error && <p className="error" role="alert">{error}</p>}
+          <button type="submit" className="btn" disabled={loading}>
+            {loading ? 'Redirecionando…' : 'Ir para o pagamento'}
           </button>
-          <div className={styles.secureBadge}>
-            <Lock size={12} /> Pagamento processado pelo Stripe
+          <div className="row small muted">
+            <Lock size={14} /> Pagamento processado pelo Stripe
           </div>
         </form>
         <OrderSummary cart={cart} />

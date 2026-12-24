@@ -4,7 +4,9 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Doc } from "@/convex/_generated/dataModel";
 import { AdminGate, Tabs } from "@/components/AdminGate";
+import CatAlert from "@/components/CatAlert";
 import CatalogAdmin from "@/components/CatalogAdmin";
+import { Empty } from "@/components/Traco";
 import { brl, errorText } from "@/lib/format";
 
 type Lead = Doc<"leads">;
@@ -59,6 +61,7 @@ function Funnel() {
   return (
     <>
       {error && <p className="error" role="alert">{error}</p>}
+      <CatAlert ids={leads.filter((l) => l.stage === "new").map((l) => l._id)} message="Alguém pediu orçamento!" />
       <div className="board">
         {STAGES.map((stage) => {
           const list = leads.filter((l) => l.stage === stage.id);
@@ -67,7 +70,7 @@ function Funnel() {
             <section key={stage.id}>
               <h2>{stage.title}<span className="muted small">{list.length}{total > 0 ? ` · ${brl(total)}` : ""}</span></h2>
               {list.map((l) => <LeadCard key={l._id} lead={l} run={run} />)}
-              {list.length === 0 && <p className="small muted" style={{ padding: 4 }}>{stage.id === "new" ? "Os pedidos do site aparecem aqui." : "Nada por aqui."}</p>}
+              {list.length === 0 && <Empty tight>{stage.id === "new" ? "Os pedidos do site aparecem aqui." : "Nada por aqui."}</Empty>}
             </section>
           );
         })}
@@ -79,8 +82,7 @@ function Funnel() {
 export default function AdminPage() {
   return (
     <AdminGate>
-      <div className="wrap page" style={{ maxWidth: 1500 }}>
-        <h1 style={{ fontSize: "2.4rem" }}>Painel</h1>
+      <div className="wrap page" style={{ maxWidth: 1600 }}>
         <Tabs tabs={[{ label: "Orçamentos", content: <Funnel /> }, { label: "Serviços", content: <CatalogAdmin /> }]} />
       </div>
     </AdminGate>

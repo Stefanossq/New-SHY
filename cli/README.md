@@ -27,7 +27,7 @@ npx create-gato-pingado
 
 Com `GEMINI_API_KEY` no ambiente (crie em https://aistudio.google.com/apikey), a IA cria:
 
-- nome, slogan e **paleta de cores** (com contraste verificado);
+- nome, slogan e **clima** (uma das seis paletas prontas do traço);
 - **textos do site** (título, subtítulo, botão, seção "sobre");
 - na loja, o **catálogo** e até 3 **campos próprios** dos produtos (ex.: "Torra" e "Peso" para café).
 

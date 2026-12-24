@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { Code2, Copy, Download, FolderDown, MonitorPlay, Redo2, Rocket, Send, Smartphone, Undo2 } from 'lucide-react';
 import { APPS, FEATURES, envFor } from '../../shared/catalog';
+import { paletteOf } from '../../shared/moods';
 import { overallScore, type AgentId, type Review } from '../../shared/agents';
 import { LIMITS } from '../../shared/config';
 import type { AiStatus } from '../lib/ai';
@@ -92,7 +93,7 @@ export default function Workspace({ initial, ai }: { initial: Project; ai: AiSta
   const slug = projectSlug(project);
 
   const ideas = [
-    def.themes === 'both' ? 'Experimente um tema com outro clima' : 'Cores mais quentes',
+    'Cores mais quentes',
     'Textos mais curtos e diretos',
     def.catalog ? `Troque os ${def.catalog.many} por opções mais em conta` : 'Um tom mais bem-humorado',
   ];
@@ -222,7 +223,7 @@ export default function Workspace({ initial, ai }: { initial: Project; ai: AiSta
             {view === 'preview' && (
               <>
                 <div className={`mx-auto overflow-hidden rounded-3xl border-[6px] border-frame bg-frame transition-[max-width] duration-300 ${phone ? 'max-w-[402px]' : 'max-w-full'}`}>
-                  <iframe title={`Prévia de ${brand.name}`} sandbox="allow-scripts" srcDoc={html} className="block h-[72vh] min-h-[520px] w-full rounded-[18px] bg-white" />
+                  <iframe title={`Prévia de ${brand.name}`} sandbox="allow-scripts" srcDoc={html} className="block h-[72vh] min-h-[520px] w-full rounded-[18px]" style={{ background: paletteOf(brand).background }} />
                 </div>
                 <p className="mt-3 text-base text-muted">
                   {isExactPreview(project)

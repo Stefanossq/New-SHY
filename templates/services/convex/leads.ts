@@ -4,7 +4,7 @@ import { requireAdmin } from "./authz";
 import { leadStage } from "./schema";
 
 const HOUR = 60 * 60 * 1000;
-const MAX_PER_HOUR = 40;
+const MAX_PER_HOUR = 120;
 const MAX_PER_CONTACT = 3;
 
 /** Pedido de orçamento vindo do site, sem login. Limites por contato e por hora seguram robôs. */
@@ -40,7 +40,7 @@ export const funnel = query({
   args: {},
   handler: async (ctx) => {
     await requireAdmin(ctx);
-    const columns = await Promise.all(STAGES.map((stage) => ctx.db.query("leads").withIndex("by_stage", (q) => q.eq("stage", stage)).order("desc").take(60)));
+    const columns = await Promise.all(STAGES.map((stage) => ctx.db.query("leads").withIndex("by_stage", (q) => q.eq("stage", stage)).order("desc").take(stage === "new" ? 200 : 60)));
     return columns.flat();
   },
 });

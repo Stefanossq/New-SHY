@@ -1,7 +1,8 @@
 import { action } from "./_generated/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { GoogleGenAI, Type } from "@google/genai";
 import { geminiKey, geminiModel } from "./aiConfig";
+import { internal } from "./_generated/api";
 import { requireUser } from "./authz";
 import { SITE } from "../src/lib/site";
 
@@ -37,12 +38,13 @@ export const generateItinerary = action({
     travelers: v.string(),
   },
   handler: async (ctx, args) => {
-    await requireUser(ctx);
+    const identity = await requireUser(ctx);
     const days = Math.trunc(args.days);
-    if (!Number.isFinite(days) || days < 1 || days > 21) throw new Error("Escolha entre 1 e 21 dias.");
+    if (!Number.isFinite(days) || days < 1 || days > 21) throw new ConvexError("Escolha entre 1 e 21 dias.");
     const destination = clip(args.destination, 100);
-    if (!destination) throw new Error("Informe o destino.");
+    if (!destination) throw new ConvexError("Informe o destino.");
 
+    await ctx.runMutation(internal.aiUsage.consume, { clerkId: identity.subject });
     const ai = new GoogleGenAI({ apiKey: geminiKey() });
     const result = await ai.models.generateContent({
       model: geminiModel(),
@@ -65,7 +67,8 @@ export const chat = action({
     history: v.array(v.object({ role: v.string(), parts: v.array(v.object({ text: v.string() })) })),
   },
   handler: async (ctx, { message, history }) => {
-    await requireUser(ctx);
+    const identity = await requireUser(ctx);
+    await ctx.runMutation(internal.aiUsage.consume, { clerkId: identity.subject });
     const ai = new GoogleGenAI({ apiKey: geminiKey() });
     const chat = ai.chats.create({
       model: geminiModel(),
@@ -74,7 +77,7 @@ export const chat = action({
       },
       history: history.slice(-20).map((h) => ({
         role: h.role === "model" ? "model" : "user",
-        parts: h.parts.map((p) => ({ text: clip(p.text, 2000) })),
+        parts: h.parts.slice(0, 1).map((p) => ({ text: clip(p.text, 2000) })),
       })),
     });
     const result = await chat.sendMessage({ message: clip(message, 1000) });
