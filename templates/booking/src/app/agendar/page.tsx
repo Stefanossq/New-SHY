@@ -1,9 +1,10 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
-import { FormEvent, Suspense, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { addDays, HORIZON_DAYS, isOpenDay, localNow } from "@/convex/slots";
+import Hydrated from "@/components/Hydrated";
 import { Empty, ScreenHead } from "@/components/Traco";
 import SignInGate from "@/components/SignInGate";
 import { usePayOnline } from "@/components/payOnline";
@@ -129,7 +130,7 @@ export default function BookPage() {
   return (
     <div className="wrap page stack" style={{ gap: 28 }}>
       <ScreenHead sub="Escolha o serviço, o dia e a hora.">Agendar horário</ScreenHead>
-      <Suspense fallback={<p className="muted">Carregando…</p>}><Scheduler /></Suspense>
+      <Hydrated fallback={<p className="muted">Carregando…</p>}><Scheduler /></Hydrated>
     </div>
   );
 }

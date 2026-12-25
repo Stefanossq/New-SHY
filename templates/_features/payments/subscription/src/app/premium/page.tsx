@@ -1,5 +1,5 @@
 'use client';
-import { Suspense, useState } from 'react';
+import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useAction, useQuery } from 'convex/react';
 import { SignInButton, useUser } from '@clerk/nextjs';
@@ -7,6 +7,7 @@ import { Check } from 'lucide-react';
 import { api } from '@/convex/_generated/api';
 import { errorText } from '@/lib/errors';
 import { PLAN } from '@/lib/plan';
+import Hydrated from '@/components/Hydrated';
 import { Cat, ScreenHead } from '@/components/Traco';
 
 const price = (PLAN.priceCents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -65,8 +66,8 @@ function PremiumContent() {
 
 export default function PremiumPage() {
   return (
-    <Suspense fallback={null}>
+    <Hydrated fallback={null}>
       <PremiumContent />
-    </Suspense>
+    </Hydrated>
   );
 }

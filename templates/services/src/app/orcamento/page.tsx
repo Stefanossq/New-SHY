@@ -1,8 +1,9 @@
 "use client";
 import { useSearchParams } from "next/navigation";
-import { FormEvent, Suspense, useState } from "react";
+import { FormEvent, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
+import Hydrated from "@/components/Hydrated";
 import { Cat, ScreenHead } from "@/components/Traco";
 import { errorText } from "@/lib/format";
 import { SITE } from "@/lib/site";
@@ -64,7 +65,7 @@ export default function QuotePage() {
   return (
     <div className="wrap page narrow stack">
       <ScreenHead sub="Conte o que precisa. Não precisa criar conta.">Pedir orçamento</ScreenHead>
-      <Suspense fallback={<p className="muted">Carregando…</p>}><QuoteForm /></Suspense>
+      <Hydrated fallback={<p className="muted">Carregando…</p>}><QuoteForm /></Hydrated>
     </div>
   );
 }

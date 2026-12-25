@@ -1,11 +1,11 @@
 'use client';
-import { Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useQuery } from 'convex/react';
 import { api } from '@/convex/_generated/api';
 import { Id } from '@/convex/_generated/dataModel';
 import { ORDER_STATUS_LABEL, formatBRL } from '@/types';
+import Hydrated from '@/components/Hydrated';
 import { Cat, ScreenHead } from '@/components/Traco';
 
 function OrderConfirmationContent() {
@@ -44,8 +44,8 @@ function OrderConfirmationContent() {
 
 export default function OrderConfirmation() {
   return (
-    <Suspense fallback={<p className="wrap page muted" role="status">Carregando…</p>}>
+    <Hydrated fallback={<p className="wrap page muted" role="status">Carregando…</p>}>
       <OrderConfirmationContent />
-    </Suspense>
+    </Hydrated>
   );
 }

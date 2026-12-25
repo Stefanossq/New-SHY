@@ -5,6 +5,20 @@ import { GoogleGenAI, Type } from "@google/genai";
 import { geminiKey, geminiModel, withModels } from "./aiConfig";
 import { requireAdmin, isAdmin } from "./authz";
 
+/** Consulta a Jikan (base aberta de animes). Ela cai de vez em quando: não deixa ninguém esperando. */
+const jikan = async (path: string): Promise<Response> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("tempo esgotado")), 8_000); });
+  try {
+    return await Promise.race([fetch(`https://api.jikan.moe/v4${path}`), late]);
+  } catch (err) {
+    console.error(`Jikan ${path}:`, err);
+    throw new ConvexError("O serviço de animes (Jikan) não respondeu. Tente de novo em alguns minutos.");
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 // --- Actions (Orquestração) ---
 
 /**
@@ -37,7 +51,7 @@ export const matchVibe = action({
         const { q } = JSON.parse(response.text || '{"q": "adventure"}');
         
         // 2. Busca na Jikan API
-        const jikanResponse = await fetch(`https://api.jikan.moe/v4/anime?q=${encodeURIComponent(q)}&limit=3&order_by=score&sort=desc`);
+        const jikanResponse = await jikan(`/anime?sfw=true&q=${encodeURIComponent(q)}&limit=3&order_by=score&sort=desc`);
         const jikanData = await jikanResponse.json();
         
         return {
@@ -63,7 +77,7 @@ export const getAiringSchedule = action({
     const currentDay = days[new Date().getDay()];
     
     try {
-        const response = await fetch(`https://api.jikan.moe/v4/schedules?filter=${currentDay}`);
+        const response = await jikan(`/schedules?sfw=true&filter=${currentDay}`);
         if (!response.ok) return [];
         const data = await response.json();
         // Filtra e retorna apenas os 10 primeiros com Score mais alto
@@ -89,7 +103,7 @@ export const generatePromoVideo = action({
 
         try {
             // Endpoint específico da Jikan v4 para Promos
-            const response = await fetch("https://api.jikan.moe/v4/watch/promos");
+            const response = await jikan("/watch/promos");
             if (!response.ok) throw new ConvexError("Falha ao buscar promos na Jikan");
             
             const data = await response.json();
@@ -155,7 +169,7 @@ export const generateContent = action({
     for (let i = 0; i < 3; i++) {
         try {
             // Endpoint RANDOM da Jikan API v4
-            const jikanResponse = await fetch("https://api.jikan.moe/v4/random/anime");
+            const jikanResponse = await jikan("/random/anime?sfw=true");
             
             if (!jikanResponse.ok) continue;
             
@@ -247,10 +261,15 @@ export const generateContent = action({
 
         } catch (err) {
             console.error("Erro ao gerar post:", err);
-            // Continua para o próximo
+            // Serviço fora do ar ou IA desligada: tentar de novo só faria a pessoa esperar.
+            if (err instanceof ConvexError) {
+                if (successCount === 0) throw err;
+                break;
+            }
         }
     }
-    return `SUCESSO: ${successCount} recomendações geradas com comentários.`;
+    if (successCount === 0) throw new ConvexError("Nenhum post foi criado agora. Tente de novo em alguns minutos.");
+    return successCount === 1 ? "1 post criado." : `${successCount} posts criados.`;
   },
 });
 
@@ -314,12 +333,12 @@ export const generateGame = action({
             action: "AI_GAME_GENERATION",
             model: geminiModel(),
             input_prompt: `Game: ${gameData.title}`,
-            output_summary: "Game gerado com sucesso",
+            output_summary: "Jogo gerado com sucesso",
             status: "SUCCESS",
             executorId: identity.subject
         });
 
-        return "Game da semana atualizado!";
+        return "Jogo da semana atualizado!";
     }
 });
 
@@ -336,11 +355,11 @@ export const generateTeam = action({
         const characters = [];
         for (let i = 0; i < 3; i++) {
             try {
-                const response = await fetch("https://api.jikan.moe/v4/random/characters");
+                const response = await jikan("/random/characters");
                 if (!response.ok) throw new Error("Jikan API Error");
                 const data = await response.json();
                 const char = data.data;
-                const picsResponse = await fetch(`https://api.jikan.moe/v4/characters/${char.mal_id}/pictures`);
+                const picsResponse = await jikan(`/characters/${char.mal_id}/pictures`);
                 const picsData = await picsResponse.json();
                 const finalImage = picsData.data?.[0]?.jpg?.image_url || char.images?.jpg?.image_url;
 
