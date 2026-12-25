@@ -13,8 +13,8 @@ import { Order, orderCode, statusLabel } from "@/lib/order";
 
 const STEPS: Order["status"][] = ["received", "preparing", "on_the_way", "done"];
 
-/** O gato acompanha o preparo: se assusta com o pedido novo, vigia a cozinha e dorme quando chega. */
-const POSE: Partial<Record<Order["status"], Pose>> = { received: "alerta", preparing: "espia", on_the_way: "espreita", done: "dorme" };
+/** O gato vigia o preparo e dorme quando o pedido chega. */
+const POSE: Partial<Record<Order["status"], Pose>> = { received: "espia", preparing: "espia", on_the_way: "espia" };
 
 function Tracking() {
   const { id } = useParams<{ id: string }>();

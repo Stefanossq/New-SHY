@@ -1,7 +1,7 @@
 import { action } from "./_generated/server";
 import { ConvexError, v } from "convex/values";
 import { GoogleGenAI, Type } from "@google/genai";
-import { geminiKey, geminiModel } from "./aiConfig";
+import { geminiKey, withModels } from "./aiConfig";
 import { internal } from "./_generated/api";
 import { requireUser } from "./authz";
 import { SITE } from "../src/lib/site";
@@ -46,15 +46,15 @@ export const generateItinerary = action({
 
     await ctx.runMutation(internal.aiUsage.consume, { clerkId: identity.subject });
     const ai = new GoogleGenAI({ apiKey: geminiKey() });
-    const result = await ai.models.generateContent({
-      model: geminiModel(),
+    const result = await withModels((model) => ai.models.generateContent({
+      model,
       config: {
         systemInstruction: `Você é o planejador de viagens de "${SITE.name}" (${SITE.tagline}). Responda em português do Brasil.`,
         responseMimeType: "application/json",
         responseSchema: ITINERARY_SCHEMA,
       },
       contents: `Crie um roteiro para ${destination}: ${days} dias, orçamento ${clip(args.budget, 50)}, viajantes: ${clip(args.travelers, 50)}. Um item em dailyPlan por dia.`,
-    });
+    }), 20_000);
     const text = result.text ?? "";
     JSON.parse(text); // garante que é JSON válido antes de devolver
     return text;
@@ -70,8 +70,8 @@ export const chat = action({
     const identity = await requireUser(ctx);
     await ctx.runMutation(internal.aiUsage.consume, { clerkId: identity.subject });
     const ai = new GoogleGenAI({ apiKey: geminiKey() });
-    const chat = ai.chats.create({
-      model: geminiModel(),
+    const result = await withModels((model) => ai.chats.create({
+      model,
       config: {
         systemInstruction: `Você é um especialista em viagens de "${SITE.name}". Responda de forma concisa, em português do Brasil.`,
       },
@@ -79,8 +79,7 @@ export const chat = action({
         role: h.role === "model" ? "model" : "user",
         parts: h.parts.slice(0, 1).map((p) => ({ text: clip(p.text, 2000) })),
       })),
-    });
-    const result = await chat.sendMessage({ message: clip(message, 1000) });
+    }).sendMessage({ message: clip(message, 1000) }));
     return result.text;
   },
 });

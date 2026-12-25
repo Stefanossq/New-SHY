@@ -2,7 +2,7 @@ import { action, query } from "./_generated/server";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { GoogleGenAI, Type } from "@google/genai";
-import { geminiKey, geminiModel } from "./aiConfig";
+import { geminiKey, geminiModel, withModels } from "./aiConfig";
 import { requireAdmin, isAdmin } from "./authz";
 
 // --- Actions (Orquestração) ---
@@ -28,11 +28,11 @@ export const matchVibe = action({
     `;
 
     try {
-        const response = await ai.models.generateContent({
-            model: geminiModel(),
+        const response = await withModels((model) => ai.models.generateContent({
+            model,
             contents: prompt,
             config: { responseMimeType: "application/json" }
-        });
+        }));
         
         const { q } = JSON.parse(response.text || '{"q": "adventure"}');
         
@@ -190,8 +190,8 @@ export const generateContent = action({
                 }
             `;
 
-            const response = await ai.models.generateContent({
-                model: geminiModel(),
+            const response = await withModels((model) => ai.models.generateContent({
+                model,
                 contents: prompt,
                 config: {
                     responseMimeType: "application/json",
@@ -217,7 +217,7 @@ export const generateContent = action({
                         required: ["title", "content_markdown", "slug", "comments"]
                     }
                 }
-            });
+            }), 20_000);
 
             const data = JSON.parse(response.text!);
 
@@ -294,10 +294,10 @@ export const generateGame = action({
             Máximo de 2 frases.
         `;
 
-        const response = await ai.models.generateContent({
-            model: geminiModel(),
+        const response = await withModels((model) => ai.models.generateContent({
+            model,
             contents: prompt,
-        });
+        }));
 
         const recommendation = response.text || `Jogue ${gameData.title} agora mesmo! Uma experiência incrível no ${gameData.platform}.`;
 

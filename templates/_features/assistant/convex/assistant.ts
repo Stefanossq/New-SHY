@@ -2,12 +2,11 @@ import { ConvexError, v } from "convex/values";
 import { action, internalMutation } from "./_generated/server";
 import { api, internal } from "./_generated/api";
 import { Doc, Id } from "./_generated/dataModel";
-import { geminiKey, geminiModel } from "./aiConfig";
+import { geminiKey, withModels } from "./aiConfig";
 import { SITE } from "../src/lib/site";
 
 const HOUR = 60 * 60 * 1000;
 const MAX_PER_HOUR = 30;
-const FALLBACK_MODEL = "gemini-3.6-flash";
 
 export const consume = internalMutation({
   args: { clerkId: v.string() },
@@ -44,12 +43,14 @@ const instructions = (items: Doc<"items">[]) =>
     }),
   ].join("\n");
 
-async function callGemini(model: string, body: unknown): Promise<Response> {
-  return await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+async function callGemini(model: string, body: unknown) {
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey() },
     body: JSON.stringify(body),
   });
+  if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 150)}`);
+  return await res.json();
 }
 
 /** Responde usando o catálogo atual e devolve os itens citados, para o site mostrar com o botão de ação. */
@@ -69,13 +70,10 @@ export const ask = action({
       contents: history,
       generationConfig: { responseMimeType: "application/json", responseSchema: SCHEMA },
     };
-    let res = await callGemini(geminiModel(), body);
-    if (res.status === 429 || res.status >= 500) res = await callGemini(FALLBACK_MODEL, body);
-    if (!res.ok) {
-      console.error(`Gemini HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    const data = await withModels((model) => callGemini(model, body)).catch((err) => {
+      if (err instanceof ConvexError) throw err;
       throw new ConvexError("O atendente está indisponível agora. Tente de novo em instantes.");
-    }
-    const data = await res.json();
+    });
     try {
       const parsed = JSON.parse(data.candidates[0].content.parts.map((p: { text?: string }) => p.text ?? "").join(""));
       const numbers: unknown[] = Array.isArray(parsed.items) ? parsed.items : [];

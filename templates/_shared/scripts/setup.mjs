@@ -40,7 +40,8 @@ const readEnv = () => {
 const writeEnv = (name, value) => {
   const text = fs.existsSync(ENV_FILE) ? fs.readFileSync(ENV_FILE, "utf8") : "";
   const line = `${name}=${value}`;
-  const pattern = new RegExp(`^\\s*${name}\\s*=.*$`, "m");
+  // Só espaços e tabs: \s também casaria a quebra de linha do Windows e juntaria esta linha com a anterior.
+  const pattern = new RegExp(`^[ \\t]*${name}[ \\t]*=.*$`, "m");
   const next = pattern.test(text) ? text.replace(pattern, () => line) : `${text}${text && !text.endsWith("\n") ? "\n" : ""}${line}\n`;
   fs.writeFileSync(ENV_FILE, next, { mode: 0o600 });
 };

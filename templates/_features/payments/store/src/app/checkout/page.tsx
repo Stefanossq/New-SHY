@@ -6,7 +6,7 @@ import { Lock } from 'lucide-react';
 import { api } from '@/convex/_generated/api';
 import { errorText } from '@/lib/errors';
 import { useCart } from '@/context/CartContext';
-import ShippingForm, { emptyAddress } from '@/components/ShippingForm';
+import ShippingForm, { emptyAddress, type ShippingAddress } from '@/components/ShippingForm';
 import OrderSummary from '@/components/OrderSummary';
 import { Empty, ScreenHead } from '@/components/Traco';
 
@@ -20,7 +20,9 @@ export default function CheckoutPage() {
   const { isSignedIn, isLoaded, user } = useUser();
   const createOrder = useMutation(api.orders.createFromCart);
   const createCheckout = useAction(api.stripe.createCheckout);
-  const [shipping, setShipping] = useState(emptyAddress(user?.fullName ?? ''));
+  // O login chega depois da primeira renderização: o nome só é fixado quando a pessoa edita.
+  const [edited, setShipping] = useState<ShippingAddress | null>(null);
+  const shipping = edited ?? emptyAddress(user?.fullName ?? '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

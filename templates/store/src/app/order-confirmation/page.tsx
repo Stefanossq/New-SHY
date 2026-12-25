@@ -28,7 +28,7 @@ function OrderConfirmationContent() {
       <ScreenHead sub={ORDER_STATUS_LABEL[order.status]}>{title}</ScreenHead>
       {order.needsRefund && <p className="notice" role="status">Recebemos um pagamento que não pôde ser usado neste pedido. A loja vai devolver o valor.</p>}
       <div>
-        <Cat pose={order.status === 'cancelled' ? 'dorme' : order.status === 'pending_payment' ? 'espreita' : 'alerta'} className="track-cat" />
+        <Cat pose={order.status === 'cancelled' ? 'dorme' : 'espia'} className="track-cat" />
         <div className="panel stack">
           <h3>Pedido #{order._id.substring(0, 8)}</h3>
           {order.items.map((item, idx) => (

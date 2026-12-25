@@ -6,7 +6,11 @@ import { internal } from "./_generated/api";
 
 const env = (name: string) => {
   const value = process.env[name];
-  if (!value) throw new Error(`Variável ${name} não configurada no Convex (npx convex env set ${name} ...).`);
+  if (!value) {
+    // O dono do site vê o motivo nos logs; o cliente recebe uma mensagem que faz sentido para ele.
+    console.error(`Variável ${name} não configurada no Convex (npx convex env set ${name} ...).`);
+    throw new ConvexError("O pagamento online ainda não está ligado neste site.");
+  }
   return value;
 };
 
