@@ -1,49 +1,51 @@
 'use client';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useQuery } from 'convex/react';
 import { api } from '@/convex/_generated/api';
 import { Id } from '@/convex/_generated/dataModel';
-import styles from './page.module.css';
-import Link from 'next/link';
-import { Suspense } from 'react';
+import { ORDER_STATUS_LABEL, formatBRL } from '@/types';
+import Hydrated from '@/components/Hydrated';
+import { Cat, ScreenHead } from '@/components/Traco';
 
 function OrderConfirmationContent() {
-    const searchParams = useSearchParams();
-    const orderId = searchParams.get('orderId');
-    const order = useQuery(api.orders.getById, orderId ? { id: orderId as Id<"sales"> } : "skip");
+  const orderId = useSearchParams().get('orderId');
+  const order = useQuery(api.orders.getById, orderId ? { id: orderId as Id<'sales'> } : 'skip');
 
-    if (!order) return <div className={styles.loading}>Carregando pedido...</div>;
+  if (!orderId) return <p className="wrap page">Pedido não encontrado.</p>;
+  if (order === undefined) return <p className="wrap page muted" role="status">Carregando pedido…</p>;
+  if (order === null) return <p className="wrap page muted" role="status">Pedido não encontrado.</p>;
 
-    return (
-        <div className={styles.container}>
-            <h1>Pedido Confirmado!</h1>
-            <p>Obrigado pela sua compra. Enviamos um email com os detalhes.</p>
-            
-            <div className={styles.receipt}>
-                <h3>Pedido #{order._id.substring(0, 8)}</h3>
-                <div className={styles.items}>
-                    {order.items.map((item: any, idx: number) => (
-                        <div key={idx} className={styles.item}>
-                            <span>{item.name} x{item.quantity}</span>
-                            <span>R$ {(item.price * item.quantity).toFixed(2)}</span>
-                        </div>
-                    ))}
-                </div>
-                <div className={styles.total}>
-                    <span>Total</span>
-                    <span>R$ {order.total.toFixed(2)}</span>
-                </div>
-            </div>
-            
-            <Link href="/" className="btn">Voltar para a Loja</Link>
+  const title =
+    order.status === 'paid' || order.status === 'delivered' || order.status === 'placed'
+      ? 'Pedido confirmado!'
+      : order.status === 'pending_payment'
+        ? 'Estamos confirmando seu pagamento…'
+        : 'Pedido cancelado';
+
+  return (
+    <div className="wrap page narrow stack">
+      <ScreenHead sub={ORDER_STATUS_LABEL[order.status]}>{title}</ScreenHead>
+      {order.needsRefund && <p className="notice" role="status">Recebemos um pagamento que não pôde ser usado neste pedido. A loja vai devolver o valor.</p>}
+      <div>
+        <Cat pose={order.status === 'cancelled' ? 'dorme' : 'espia'} className="track-cat" />
+        <div className="panel stack">
+          <h3>Pedido #{order._id.substring(0, 8)}</h3>
+          {order.items.map((item, idx) => (
+            <div key={idx} className="row between"><span>{item.quantity}× {item.name}</span><span className="price">{formatBRL(item.price * item.quantity)}</span></div>
+          ))}
+          <div className="row between" style={{ borderTop: '2px dashed var(--line)', paddingTop: 16 }}><strong>Total</strong><strong className="price">{formatBRL(order.total)}</strong></div>
         </div>
-    );
+      </div>
+      <Link href="/orders" className="btn" style={{ justifySelf: 'start' }}>Ver meus pedidos</Link>
+    </div>
+  );
 }
 
 export default function OrderConfirmation() {
-    return (
-        <Suspense fallback={<div className={styles.loading}>Carregando confirmação...</div>}>
-            <OrderConfirmationContent />
-        </Suspense>
-    );
+  return (
+    <Hydrated fallback={<p className="wrap page muted" role="status">Carregando…</p>}>
+      <OrderConfirmationContent />
+    </Hydrated>
+  );
 }

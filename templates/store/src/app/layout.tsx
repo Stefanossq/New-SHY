@@ -1,44 +1,41 @@
-import type { Metadata } from "next";
-import { Inter } from "next/font/google";
-import "./globals.css";
-import { CartProvider } from "@/context/CartContext";
-import Header from "@/components/Header";
-import Footer from "@/components/Footer";
-import ConvexProviderWithClerkComponent from "./ConvexProviderWithClerk";
+import type { Metadata, Viewport } from "next";
 import { ClerkProvider } from "@clerk/nextjs";
 import { ptBR } from "@clerk/localizations";
-import { ToasterProvider } from "@/context/ToasterContext";
-import Toaster from "@/components/Toaster";
 import { dark } from "@clerk/themes";
-
-const inter = Inter({ subsets: ["latin"] });
+import "./traco.css";
+import ConvexClientProvider from "./ConvexClientProvider";
+import { CartProvider } from "@/context/CartContext";
+import { ToasterProvider } from "@/context/ToasterContext";
+import Header from "@/components/Header";
+import Toaster from "@/components/Toaster";
+import { Footer } from "@/components/Traco";
+import { fontClass } from "@/lib/fonts";
+import { SITE } from "@/lib/site";
+import { themeVars } from "@/lib/theme";
 
 export const metadata: Metadata = {
-  title: "Loja Monochrome",
-  description: "E-commerce Premium",
+  title: { default: `${SITE.name} — ${SITE.tagline}`, template: `%s — ${SITE.name}` },
+  description: SITE.description,
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export const viewport: Viewport = { themeColor: SITE.palette.background };
+
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <ClerkProvider localization={ptBR} appearance={{ baseTheme: dark }}>
+    <ClerkProvider localization={ptBR} appearance={{ baseTheme: dark, variables: { colorPrimary: SITE.palette.accent } }}>
       <html lang="pt-BR">
-        <body className={inter.className}>
-          <ConvexProviderWithClerkComponent>
+        <body className={fontClass} style={themeVars(SITE)}>
+          <ConvexClientProvider>
             <ToasterProvider>
               <CartProvider>
-                <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
-                  <Header />
-                  <main style={{ flexGrow: 1 }}>{children}</main>
-                  <Footer />
-                </div>
+                <a href="#conteudo" className="skip">Ir para o conteúdo</a>
+                <Header />
+                <main id="conteudo">{children}</main>
+                <Footer />
                 <Toaster />
               </CartProvider>
             </ToasterProvider>
-          </ConvexProviderWithClerkComponent>
+          </ConvexClientProvider>
         </body>
       </html>
     </ClerkProvider>

@@ -1,46 +1,34 @@
-import type { Metadata } from "next";
-import { Inter } from "next/font/google";
-import "./globals.css";
-import ConvexClientProvider from "./ConvexClientProvider";
-import { ClerkProvider, SignInButton, SignedIn, SignedOut, UserButton } from "@clerk/nextjs";
+import type { Metadata, Viewport } from "next";
+import { ClerkProvider } from "@clerk/nextjs";
+import { ptBR } from "@clerk/localizations";
 import { dark } from "@clerk/themes";
+import "./traco.css";
+import "./blog.css";
+import ConvexClientProvider from "./ConvexClientProvider";
+import Header from "@/components/Header";
 import WelcomeChatBot from "@/components/WelcomeChatBot";
-import Link from "next/link";
-
-const inter = Inter({ subsets: ["latin"] });
+import { Footer } from "@/components/Traco";
+import { fontClass } from "@/lib/fonts";
+import { SITE } from "@/lib/site";
+import { themeVars } from "@/lib/theme";
 
 export const metadata: Metadata = {
-  title: "Terminal Blog AI",
-  description: "Blog gerado por IA com tema cyberpunk.",
+  title: { default: `${SITE.name} — ${SITE.tagline}`, template: `%s — ${SITE.name}` },
+  description: SITE.description,
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export const viewport: Viewport = { themeColor: SITE.palette.background };
+
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <ClerkProvider appearance={{ baseTheme: dark }}>
+    <ClerkProvider localization={ptBR} appearance={{ baseTheme: dark, variables: { colorPrimary: SITE.palette.accent } }}>
       <html lang="pt-BR">
-        <body className={inter.className}>
+        <body className={fontClass} style={themeVars(SITE)}>
           <ConvexClientProvider>
-            <header className="container" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '20px 0', borderBottom: '1px solid #333', marginBottom: '20px' }}>
-                <Link href="/" style={{ fontSize: '1.2rem', fontWeight: 'bold', color: 'var(--color-accent)' }}>
-                    &gt;_ TERMINAL_BLOG
-                </Link>
-                <div style={{ display: 'flex', gap: '15px', alignItems: 'center' }}>
-                    <SignedIn>
-                        <UserButton />
-                    </SignedIn>
-                    <SignedOut>
-                        <SignInButton mode="modal">
-                            <button className="btn" style={{ padding: '5px 15px', fontSize: '0.8rem' }}>LOGIN</button>
-                        </SignInButton>
-                    </SignedOut>
-                </div>
-            </header>
-            
-            {children}
+            <a href="#conteudo" className="skip">Ir para o conteúdo</a>
+            <Header />
+            <main id="conteudo">{children}</main>
+            <Footer />
             <WelcomeChatBot />
           </ConvexClientProvider>
         </body>

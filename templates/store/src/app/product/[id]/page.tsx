@@ -4,11 +4,14 @@ import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { useCart } from "@/context/CartContext";
 import { useState } from "react";
-import { Star, ShoppingBag, ArrowLeft } from "lucide-react";
+import { Star, ShoppingBag, ArrowLeft, Check } from "lucide-react";
 import Link from "next/link";
-import styles from './page.module.css';
+import { Cat, Empty } from '@/components/Traco';
 import { useUser, SignInButton } from "@clerk/nextjs";
 import { useParams } from "next/navigation";
+import { SITE } from "@/lib/site";
+import { formatAttribute } from "@/lib/theme";
+import { formatBRL } from "@/types";
 
 export default function ProductDetailsPage() {
     // No Next.js 15+, usar params como prop pode causar problemas de tipagem com Promises em Client Components.
@@ -24,9 +27,13 @@ export default function ProductDetailsPage() {
 
     const [rating, setRating] = useState(5);
     const [comment, setComment] = useState("");
+    const isAdmin = useQuery(api.authz.amIAdmin);
+    const removeReview = useMutation(api.reviews.remove);
+    const [reviewMessage, setReviewMessage] = useState<string | null>(null);
     const [submittingReview, setSubmittingReview] = useState(false);
 
-    if (!product) return <div className={styles.loading}>Carregando...</div>;
+    if (product === undefined) return <p className="wrap page muted" role="status">Carregando…</p>;
+    if (product === null) return <div className="wrap page"><Empty action={<Link href="/" className="btn">Ver produtos</Link>}>Este produto não existe mais.</Empty></div>;
 
     const handleAddReview = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -35,9 +42,9 @@ export default function ProductDetailsPage() {
         try {
             await addReview({ productId, rating, comment });
             setComment("");
-            alert("Avaliação enviada com sucesso!");
-        } catch(e) {
-            alert("Erro ao enviar avaliação.");
+            setReviewMessage("Avaliação publicada. Obrigado!");
+        } catch {
+            setReviewMessage("Não consegui publicar. Tente de novo.");
         } finally {
             setSubmittingReview(false);
         }
@@ -45,78 +52,71 @@ export default function ProductDetailsPage() {
 
     const avgRating = reviews && reviews.length > 0 
         ? (reviews.reduce((acc, r) => acc + r.rating, 0) / reviews.length).toFixed(1) 
-        : "N/A";
+        : null;
 
     return (
-        <div className={styles.container}>
-            <Link href="/" className={styles.backLink}><ArrowLeft size={16}/> Voltar</Link>
-            
-            <div className={styles.productGrid}>
-                <div className={styles.imageWrapper}>
-                    <img src={product.imageUrl} alt={product.name} />
+        <>
+        <div className="wrap page stack" style={{ gap: 28 }}>
+            <Link href="/" className="btn-back"><ArrowLeft size={20} strokeWidth={2.8} /> Voltar</Link>
+
+            <div className="detail">
+                <div className="framed">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <span className="shot"><img src={product.imageUrl || "/images/placeholder.svg"} alt={product.name} /></span>
                 </div>
-                <div className={styles.details}>
-                    <div className={styles.category}>{product.category}</div>
-                    <h1 className={styles.title}>{product.name}</h1>
-                    <div className={styles.price}>R$ {product.price.toFixed(2)}</div>
-                    <p className={styles.description}>{product.description}</p>
-                    
-                    <button onClick={() => addToCart(productId)} className="btn" style={{ width: '100%', marginTop: '20px', display: 'flex', justifyContent: 'center', gap: '10px' }}>
-                        <ShoppingBag size={18} /> Adicionar ao Carrinho
+                <div className="stack">
+                    <span className="badge" style={{ justifySelf: "start" }}>{product.category}</span>
+                    <h1>{product.name}</h1>
+                    <p style={{ fontSize: "1.25rem", color: "var(--cream-2)" }}>{product.description}</p>
+                    <ul className="checks">
+                        {SITE.productFields.map((field) => (
+                            <li key={field.key}><span className="ck"><Check size={18} strokeWidth={3.2} /></span>{field.label}: {formatAttribute(field, product.attributes?.[field.key])}</li>
+                        ))}
+                        <li><span className={product.stock > 0 ? "ck" : "ck todo"}><Check size={18} strokeWidth={3.2} /></span>{product.stock > 0 ? `${product.stock} em estoque` : "Esgotado"}</li>
+                        {avgRating && <li><span className="ck"><Star size={16} fill="currentColor" /></span>{avgRating.replace(".", ",")} de 5, em {reviews!.length} {reviews!.length === 1 ? "avaliação" : "avaliações"}</li>}
+                    </ul>
+                    <span className="price" style={{ fontSize: "2.4rem" }}>{formatBRL(product.price)}</span>
+                    <button onClick={() => addToCart(productId)} disabled={product.stock < 1} className="btn" style={{ justifySelf: "start" }}>
+                        <ShoppingBag size={22} /> Pôr no carrinho
                     </button>
-
-                    <div className={styles.meta}>
-                        <span>Estoque: {product.stock} unidades</span>
-                        <span>Avaliação: {avgRating} ★ ({reviews?.length || 0})</span>
-                    </div>
                 </div>
-            </div>
-
-            <div className={styles.reviewsSection}>
-                <h2>Avaliações dos Clientes</h2>
-                
-                <div className={styles.reviewList}>
-                    {reviews?.map(r => (
-                        <div key={r._id} className={styles.reviewCard}>
-                            <div className={styles.reviewHeader}>
-                                <span className={styles.reviewerName}>{r.userName}</span>
-                                <div className={styles.stars}>{[...Array(5)].map((_, i) => <Star key={i} size={14} fill={i < r.rating ? "#fff" : "none"} stroke="#fff"/>)}</div>
-                            </div>
-                            <p className={styles.reviewComment}>{r.comment}</p>
-                            <span className={styles.reviewDate}>{new Date(r.createdAt).toLocaleDateString()}</span>
-                        </div>
-                    ))}
-                    {reviews?.length === 0 && <p style={{color: 'var(--text-muted)'}}>Nenhuma avaliação ainda. Seja o primeiro!</p>}
-                </div>
-
-                {isSignedIn ? (
-                    <form onSubmit={handleAddReview} className={styles.reviewForm}>
-                        <h3>Deixe sua avaliação</h3>
-                        <div className={styles.ratingInput}>
-                            {[1,2,3,4,5].map(star => (
-                                <button type="button" key={star} onClick={() => setRating(star)} className={styles.starBtn}>
-                                    <Star fill={star <= rating ? "#fff" : "none"} stroke="#fff" size={24} />
-                                </button>
-                            ))}
-                        </div>
-                        <textarea 
-                            value={comment} 
-                            onChange={e => setComment(e.target.value)} 
-                            placeholder="Escreva sua opinião sobre o produto..."
-                            required
-                        />
-                        <button type="submit" className="btn" disabled={submittingReview}>
-                            {submittingReview ? "Enviando..." : "Publicar Avaliação"}
-                        </button>
-                    </form>
-                ) : (
-                    <div className={styles.loginPrompt}>
-                        <SignInButton mode="modal">
-                            <button className="btn">Faça Login para Avaliar</button>
-                        </SignInButton>
-                    </div>
-                )}
             </div>
         </div>
+            <section className="about">
+                <div className="wrap">
+                    <Cat pose="alerta" />
+                    <div className="stack">
+                        <h2>O que acharam</h2>
+                        {reviews?.length === 0 && <p>Ninguém avaliou ainda. Conte como foi.</p>}
+                        {reviews?.map(r => (
+                            <div key={r._id} className="panel stack" style={{ gap: 6 }}>
+                                <div className="row between">
+                                    <strong>{r.userName}</strong>
+                                    <span className="row" style={{ gap: 2, color: "var(--accent)" }} role="img" aria-label={`${r.rating} de 5`}>{[...Array(5)].map((_, i) => <Star key={i} size={17} fill={i < r.rating ? "currentColor" : "none"} />)}</span>
+                                </div>
+                                <span>{r.comment}</span>
+                                <span className="small muted">{new Date(r.createdAt).toLocaleDateString("pt-BR")}{isAdmin && <> · <button onClick={() => confirm("Excluir esta avaliação?") && removeReview({ id: r._id })}><u>Excluir</u></button></>}</span>
+                            </div>
+                        ))}
+                        {isSignedIn ? (
+                            <form onSubmit={handleAddReview} className="stack">
+                                <div className="row" style={{ gap: 4 }} role="group" aria-label="Sua nota">
+                                    {[1,2,3,4,5].map(star => (
+                                        <button type="button" key={star} onClick={() => setRating(star)} aria-label={`${star} de 5`} aria-pressed={star === rating} style={{ color: "var(--accent)" }}>
+                                            <Star fill={star <= rating ? "currentColor" : "none"} size={30} />
+                                        </button>
+                                    ))}
+                                </div>
+                                <label className="field">Sua opinião<textarea value={comment} onChange={e => setComment(e.target.value)} required /></label>
+                                {reviewMessage && <p role="status">{reviewMessage}</p>}
+                                <button type="submit" className="btn small" style={{ justifySelf: "start" }} disabled={submittingReview}>{submittingReview ? "Enviando…" : "Publicar avaliação"}</button>
+                            </form>
+                        ) : (
+                            <SignInButton mode="modal"><button className="btn ghost small" style={{ justifySelf: "start" }}>Entrar para avaliar</button></SignInButton>
+                        )}
+                    </div>
+                </div>
+            </section>
+        </>
     );
 }

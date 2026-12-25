@@ -1,100 +1,71 @@
-'use client';
-import { useState } from 'react';
-import { useAction } from 'convex/react';
-import { api } from '@/convex/_generated/api';
-import { MessageSquare, X, Volume2 } from 'lucide-react';
+"use client";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { useAction } from "convex/react";
+import { MessageCircle, Send, Volume2, X } from "lucide-react";
+import { api } from "@/convex/_generated/api";
+import Sheet from "@/components/Sheet";
+import { Cat } from "@/components/Traco";
+import { errorText } from "@/lib/errors";
+import { SITE } from "@/lib/site";
+
+type Message = { sender: "user" | "bot"; text: string };
 
 export default function WelcomeChatBot() {
-    const [isOpen, setIsOpen] = useState(false);
-    const [messages, setMessages] = useState<{sender: 'user'|'bot', text: string}[]>([{sender: 'bot', text: 'Olá! Sou o assistente virtual do blog. Em que posso ajudar hoje?' }]);
-    const [input, setInput] = useState('');
-    const [loading, setLoading] = useState(false);
-    
-    const sendMessage = useAction(api.gemini.chat);
+  const sendMessage = useAction(api.gemini.chat);
+  const [open, setOpen] = useState(false);
+  const [messages, setMessages] = useState<Message[]>([{ sender: "bot", text: `Oi! Sou o atendente virtual do ${SITE.name}. O que você procura?` }]);
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
 
-    const handleSend = async () => {
-        if (!input.trim()) return;
-        const userMsg = input;
-        setMessages(prev => [...prev, { sender: 'user', text: userMsg }]);
-        setInput('');
-        setLoading(true);
-        
-        try {
-            const reply = await sendMessage({ message: userMsg });
-            setMessages(prev => [...prev, { sender: 'bot', text: reply ?? '' }]);
-        } catch(e) {
-            setMessages(prev => [...prev, { sender: 'bot', text: 'Desculpe, ocorreu um erro de conexão.' }]);
-        } finally {
-            setLoading(false);
-        }
-    };
+  const log = useRef<HTMLDivElement>(null);
+  useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }); }, [messages, loading]);
 
-    const speak = (text: string) => {
-        if ('speechSynthesis' in window) {
-            const utterance = new SpeechSynthesisUtterance(text);
-            utterance.lang = 'pt-BR';
-            window.speechSynthesis.speak(utterance);
-        } else {
-            alert("Seu navegador não suporta Text-to-Speech.");
-        }
-    };
+  const add = (message: Message) => setMessages((list) => [...list, message]);
 
-    return (
-        <div style={{ position: 'fixed', bottom: '20px', right: '20px', zIndex: 100 }}>
-            {!isOpen && (
-                <button onClick={() => setIsOpen(true)} className="btn" style={{ borderRadius: '50%', width: '50px', height: '50px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <MessageSquare />
-                </button>
-            )}
-            
-            {isOpen && (
-                <div className="card" style={{ width: '300px', height: '400px', display: 'flex', flexDirection: 'column', padding: 0, overflow: 'hidden', boxShadow: '0 5px 20px rgba(0,0,0,0.5)' }}>
-                    <div style={{ background: 'var(--color-accent)', color: 'black', padding: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span style={{ fontWeight: 'bold' }}>ASSISTENTE VIRTUAL</span>
-                        <button onClick={() => setIsOpen(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'black' }}><X size={16} /></button>
-                    </div>
-                    
-                    <div style={{ flex: 1, padding: '10px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                        {messages.map((m, i) => (
-                            <div key={i} style={{ 
-                                alignSelf: m.sender === 'user' ? 'flex-end' : 'flex-start',
-                                background: m.sender === 'user' ? '#333' : 'var(--bg-color)',
-                                border: '1px solid var(--border-color)',
-                                padding: '8px',
-                                borderRadius: '4px',
-                                maxWidth: '85%',
-                                fontSize: '0.85rem',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '8px'
-                            }}>
-                                <span>{m.text}</span>
-                                {m.sender === 'bot' && (
-                                    <button 
-                                        onClick={() => speak(m.text)} 
-                                        style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-accent)', padding: 0, minWidth: '16px' }}
-                                        title="Ouvir mensagem"
-                                    >
-                                        <Volume2 size={14} />
-                                    </button>
-                                )}
-                            </div>
-                        ))}
-                        {loading && <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Digitando...</div>}
-                    </div>
-                    
-                    <div style={{ padding: '10px', borderTop: '1px solid var(--border-color)', display: 'flex', gap: '5px' }}>
-                        <input 
-                            value={input} 
-                            onChange={(e) => setInput(e.target.value)} 
-                            onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-                            placeholder="Digite sua mensagem..." 
-                            style={{ flex: 1, fontSize: '0.9rem' }}
-                        />
-                        <button onClick={handleSend} className="btn" style={{ padding: '5px 10px' }}>&gt;</button>
-                    </div>
-                </div>
-            )}
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const text = input.trim();
+    if (!text || loading) return;
+    add({ sender: "user", text });
+    setInput("");
+    setLoading(true);
+    try {
+      add({ sender: "bot", text: (await sendMessage({ message: text })) || "Não encontrei uma resposta." });
+    } catch (err) {
+      add({ sender: "bot", text: errorText(err) });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const speak = (text: string) => {
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "pt-BR";
+    window.speechSynthesis.speak(utterance);
+  };
+
+  return (
+    <>
+      <button onClick={() => setOpen(true)} className="btn lav fab"><MessageCircle size={20} /> Conversar</button>
+      {open && <Sheet label="Conversa" onClose={() => setOpen(false)}>
+        <header><h2>Conversar</h2><button className="icon-btn" onClick={() => setOpen(false)} aria-label="Fechar"><X size={22} /></button></header>
+        <div ref={log} className="scroll stack" aria-live="polite" style={{ alignContent: "start" }}>
+          <Cat pose="espia" />
+          {messages.map((m, i) => (
+            <div key={i} className="row" style={{ flexWrap: "nowrap", gap: 6, justifySelf: m.sender === "user" ? "end" : "start" }}>
+              <p className={m.sender === "user" ? "bubble mine" : "bubble"}>{m.text}</p>
+              {m.sender === "bot" && <button className="icon-btn" onClick={() => speak(m.text)} aria-label="Ouvir a mensagem"><Volume2 size={18} /></button>}
+            </div>
+          ))}
+          {loading && <p className="muted">Escrevendo…</p>}
         </div>
-    );
+        <footer>
+          <form onSubmit={submit} className="row field" style={{ flex: 1, display: "flex", flexWrap: "nowrap" }}>
+            <input autoFocus value={input} onChange={(e) => setInput(e.target.value)} aria-label="Mensagem" placeholder="Escreva sua mensagem" />
+            <button className="btn small" disabled={loading} aria-label="Enviar"><Send size={18} /></button>
+          </form>
+        </footer>
+      </Sheet>}
+    </>
+  );
 }

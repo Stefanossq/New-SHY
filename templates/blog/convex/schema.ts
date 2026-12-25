@@ -1,7 +1,11 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { aiUsageTable } from "./aiUsageTable";
+import { paymentTables } from "./paymentTables";
 
 export default defineSchema({
+  ...paymentTables,
+  aiUsage: aiUsageTable,
   posts: defineTable({
     title: v.string(),
     content_markdown: v.string(), // Conteúdo do post
@@ -16,7 +20,10 @@ export default defineSchema({
         content: v.string(),
         type: v.string() // 'hater', 'fanboy', 'tech'
     })))
-  }).index("by_slug", ["slug"]),
+  }).index("by_slug", ["slug"])
+    .index("by_jikan", ["jikan_id"]),
+
+  postLikes: defineTable({ postId: v.id("posts"), clerkId: v.string() }).index("by_post_user", ["postId", "clerkId"]),
 
   teams: defineTable({
     ownerId: v.string(), // Clerk ID de quem gerou
@@ -49,7 +56,7 @@ export default defineSchema({
 
   audit_logs: defineTable({
     action: v.string(),           // Ex: "AI_GENERATION_RUN"
-    model: v.string(),            // Ex: "gemini-2.5-flash"
+    model: v.string(),            // Ex: "gemini-3.8-flash"
     input_prompt: v.string(),     // O prompt enviado
     output_summary: v.string(),   // Resumo do resultado
     status: v.union(v.literal("SUCCESS"), v.literal("FAILURE")),

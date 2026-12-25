@@ -1,63 +1,60 @@
-'use client';
-import { useState } from 'react';
-import { useAction } from 'convex/react';
-import { api } from '@/convex/_generated/api';
+"use client";
+import { FormEvent, useState } from "react";
+import { useAction } from "convex/react";
+import { api } from "@/convex/_generated/api";
+import { errorText } from "@/lib/errors";
+
+interface Anime {
+  mal_id: number;
+  url: string;
+  title: string;
+  score: number | null;
+  images: { jpg: { image_url: string } };
+}
 
 export default function VibeMatcher() {
-    const [vibe, setVibe] = useState('');
-    const [result, setResult] = useState<any>(null);
-    const [loading, setLoading] = useState(false);
-    const matchVibe = useAction(api.jikan.matchVibe);
+  const matchVibe = useAction(api.jikan.matchVibe);
+  const [vibe, setVibe] = useState("");
+  const [result, setResult] = useState<{ keyword: string; animes: Anime[] } | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
-    const handleMatch = async () => {
-        if (!vibe) return;
-        setLoading(true);
-        try {
-            const data = await matchVibe({ vibe });
-            setResult(data);
-        } catch (e) {
-            alert('Erro ao processar vibe.');
-        } finally {
-            setLoading(false);
-        }
-    };
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!vibe.trim()) return;
+    setLoading(true);
+    setError("");
+    try {
+      setResult(await matchVibe({ vibe }));
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setLoading(false);
+    }
+  };
 
-    return (
-        <div className="card" style={{ border: '1px dashed var(--color-accent)' }}>
-            <h3 style={{ color: 'var(--color-accent)', marginBottom: '10px' }}>VIBE_MATCHER_PROTOCOL</h3>
-            <p style={{ fontSize: '0.9rem', marginBottom: '15px', color: 'var(--text-secondary)' }}>
-                Como você está se sentindo hoje? A IA encontrará o anime perfeito.
-            </p>
-            
-            <div style={{ display: 'flex', gap: '10px', marginBottom: '20px' }}>
-                <input 
-                    value={vibe} 
-                    onChange={(e) => setVibe(e.target.value)} 
-                    placeholder="Ex: Triste mas esperançoso, Quero adrenalina..." 
-                />
-                <button onClick={handleMatch} disabled={loading} className="btn">
-                    {loading ? '...' : 'MATCH'}
-                </button>
-            </div>
-
-            {result && (
-                <div style={{ animation: 'fadeIn 0.5s' }}>
-                    <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '10px' }}>
-                        KEYWORD DETECTED: <span style={{ color: 'var(--text-primary)' }}>{result.keyword}</span>
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                        {result.animes.map((anime: any) => (
-                            <a key={anime.mal_id} href={anime.url} target="_blank" style={{ display: 'flex', gap: '10px', textDecoration: 'none', border: '1px solid var(--border-color)', padding: '5px' }}>
-                                <img src={anime.images.jpg.image_url} style={{ width: '50px', height: '70px', objectFit: 'cover' }} />
-                                <div>
-                                    <div style={{ fontWeight: 'bold', fontSize: '0.9rem', color: 'var(--text-primary)' }}>{anime.title}</div>
-                                    <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Score: {anime.score}</div>
-                                </div>
-                            </a>
-                        ))}
-                    </div>
-                </div>
-            )}
-        </div>
-    );
+  return (
+    <section className="panel stack">
+      <h2>O que ver hoje?</h2>
+      <form onSubmit={submit} className="stack">
+        <label className="field">Como você está se sentindo?<input value={vibe} maxLength={120} onChange={(e) => setVibe(e.target.value)} placeholder="Triste, mas com esperança" /></label>
+        <button disabled={loading} className="btn small" style={{ justifySelf: "start" }}>{loading ? "Procurando…" : "Achar um anime"}</button>
+      </form>
+      {error && <p className="error" role="alert">{error}</p>}
+      {result?.animes.length === 0 && <p className="muted">{result.keyword === "Error" ? "A busca falhou. Tente de novo." : result.keyword}</p>}
+      {result && result.animes.length > 0 && (
+        <ul className="list">
+          {result.animes.map((a) => (
+            <li key={a.mal_id}>
+              <a href={a.url} target="_blank" rel="noopener noreferrer" className="row" style={{ flexWrap: "nowrap" }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={a.images.jpg.image_url} alt="" className="thumb" />
+                <span><strong>{a.title}</strong><span className="small muted" style={{ display: "block" }}>Nota {a.score ?? "ainda não disponível"}</span></span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
 }

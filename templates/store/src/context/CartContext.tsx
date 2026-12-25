@@ -4,6 +4,7 @@ import { useUser } from '@clerk/nextjs';
 import { useQuery, useMutation } from 'convex/react';
 import { api } from '@/convex/_generated/api';
 import { Id } from '@/convex/_generated/dataModel';
+import { errorText } from '@/lib/errors';
 import { CartItem } from '@/types';
 import { useToaster } from './ToasterContext';
 
@@ -25,7 +26,7 @@ export const useCart = (): CartContextType => {
 };
 
 export const CartProvider = ({ children }: { children: ReactNode }) => {
-  const { isSignedIn } = useUser();
+  const { isLoaded, isSignedIn } = useUser();
   const { showToast } = useToaster();
   
   const cartData = useQuery(api.cart.get, !isSignedIn ? 'skip' : undefined);
@@ -37,28 +38,28 @@ export const CartProvider = ({ children }: { children: ReactNode }) => {
 
   const addToCart = async (productId: Id<"products">) => {
     if (!isSignedIn) {
-        showToast('Login necessário para adicionar ao carrinho.', 'info');
+        showToast('Entre na sua conta para comprar.', 'info');
         return;
     }
     try {
         await addItem({ productId, quantity: 1 });
         showToast('Produto adicionado.', 'success');
     } catch (error) {
-        showToast('Erro ao adicionar.', 'error');
+        showToast(errorText(error), 'error');
     }
   };
 
   const removeFromCart = async (productId: Id<"products">) => {
     try { await removeItem({ productId }); showToast('Item removido.', 'success'); } 
-    catch (error) { showToast('Erro ao remover.', 'error'); }
+    catch (error) { showToast(errorText(error), 'error'); }
   };
 
   const updateCartQuantity = async (productId: Id<"products">, quantity: number) => {
     try { await updateQuantity({ productId, quantity }); } 
-    catch (error) { showToast('Erro ao atualizar.', 'error'); }
+    catch (error) { showToast(errorText(error), 'error'); }
   };
 
   const cartCount = useMemo(() => cart.reduce((sum, item) => sum + item.quantity, 0), [cart]);
 
-  return <CartContext.Provider value={{ cart, isLoading: cartData === undefined, addToCart, removeFromCart, updateCartQuantity, cartCount }}>{children}</CartContext.Provider>;
+  return <CartContext.Provider value={{ cart, isLoading: !isLoaded || (!!isSignedIn && cartData === undefined), addToCart, removeFromCart, updateCartQuantity, cartCount }}>{children}</CartContext.Provider>;
 };
