@@ -90,7 +90,10 @@ export const SITE: SiteConfig = {
 
 const seedFile = (app: AppId, products: Product[], imageUrls: string[]): string => {
   const def = APPS[app].catalog!;
-  const rows = products.map(({ stock, art: _art, ...p }, i) => ({ ...p, ...(def.withStock ? { stock } : {}), imageUrl: imageUrls[i] ?? '' }));
+  const rows = products.map(({ stock, art: _art, ...p }, i) => ({ ...p, ...(def.withStock ? { stock } : {}),
+    // Sem duração a agenda não teria como oferecer horários.
+    ...(def.withDuration ? { durationMinutes: p.durationMinutes ?? 60 } : {}),
+    imageUrl: imageUrls[i] ?? '' }));
   return `// Catálogo inicial (${def.many}). Gerado pelo Gato Pingado.
 // É inserido uma única vez com: npx convex run ${def.seed}
 export const SEED_PRODUCTS${app === 'store' ? '' : ': SeedItem[]'} = ${ts(rows)};

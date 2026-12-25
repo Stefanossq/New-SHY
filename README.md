@@ -1,13 +1,50 @@
 # Gato Pingado
 
-Gerador de apps full-stack. O cliente escolhe **qual app** quer, descreve **para quê** (o negócio e o público) e escolhe **com o quê** (recursos como pagamentos). No fim recebe um projeto completo, pronto para rodar:
+**Fotografe o cardápio. Saia com o app.** Um app de pedidos de verdade, com login, banco em tempo real, painel e pagamento, montado a partir da foto de um papel. O código é seu.
+
+![Da foto do cardápio escrito à mão ao app de pedidos](docs/demo.gif)
+
+<sub>Telas reais do gerador, com um cardápio de exemplo.</sub>
+
+> **English:** snap a photo of a paper menu or price list and get a full-stack ordering app (Next.js 15, Convex, Clerk, optional Stripe). Prices are read twice and compared; anything uncertain is shown to you instead of guessed. The generated apps are in Brazilian Portuguese for now.
+
+```bash
+npm install && cp .env.example .env   # coloque sua GEMINI_API_KEY
+npm run dev                           # http://localhost:3000
+```
+
+## Por que não pedir direto para uma IA?
+
+Dá para pedir. Ela escreve um app novo a cada conversa, e é você quem descobre o que ficou errado. Aqui a IA cuida só do que muda de um negócio para outro; o resto já está escrito e testado.
+
+| | Pedir para uma IA | Gato Pingado |
+|---|---|---|
+| Código do app | Escrito do zero a cada pedido | Pronto e versionado; o CI instala e compila os 12 projetos |
+| Seus preços | Uma leitura, sem aviso quando erra | Duas leituras comparadas; na dúvida, você escolhe |
+| Pagamento e estoque | Depende do que você lembrar de pedir | Valor calculado no servidor, webhook assinado, estoque reservado |
+| Visual | Muda a cada tentativa | Uma identidade desenhada à mão, igual em todos |
+| Depois | Mais conversa para ajustar | Painel para trocar item, preço e foto |
+
+Se o seu app não parece com nenhum dos seis abaixo, uma IA de código serve melhor.
+
+### Como a foto é lida
+
+1. Duas leituras independentes, uma de cima para baixo e outra de baixo para cima.
+2. Preço diferente entre elas vira uma pergunta na tela. Preço ilegível fica de fora, com aviso; nunca é inventado.
+3. Só então a IA escreve descrições e escolhe ilustrações, sem ver a foto nem os preços.
+4. Você confere a lista ao lado da foto antes de montar.
+
+Conferir ainda é necessário: as duas leituras podem errar igual. A foto é enviada à API Gemini, do Google, e o gerador não a guarda. JPG, PNG e WebP são reduzidos no seu aparelho antes do envio, o que descarta a localização gravada na foto; HEIC e a CLI enviam o arquivo original.
+
+## O que sai pronto
 
 - **Next.js 15** (App Router) + **TypeScript**
 - **Convex** (banco, backend e tempo real)
 - **Clerk** (login) e painel admin restrito por `ADMIN_USER_IDS`
-- **Stripe** (opcional): checkout real na loja ou assinatura mensal no blog e no planejador
+- **Stripe** (opcional): checkout na loja, no cardápio e na agenda, ou assinatura mensal no blog e no planejador
 - **O traço**: a identidade do Gato Pingado, igual e pronta em todos os apps (veja abaixo)
-- **Gemini** (opcional): nome, **clima**, **textos do site**, catálogo com **campos próprios do negócio** e fotos, gerados a partir da descrição
+
+A foto serve para os quatro primeiros. Sem foto, descreva o negócio em uma frase.
 
 | App | O que entrega | Pagamentos |
 |---|---|---|
@@ -51,7 +88,13 @@ A interface web é a demonstração. Para uso no dia a dia, há a CLI.
 npx create-gato-pingado minha-loja --app store --purpose "Loja de cafés especiais do sul de Minas" --payments
 ```
 
-Sem opções, ela pergunta o que falta. Com `GEMINI_API_KEY` no ambiente, usa a IA; sem, sai com dados de exemplo. Detalhes em [cli/README.md](cli/README.md).
+Ou a partir de uma foto:
+
+```bash
+npx create-gato-pingado lanches --photo cardapio.jpg
+```
+
+A CLI ainda não está publicada no npm; por enquanto, use a daqui (abaixo). Sem opções, ela pergunta o que falta. Com `GEMINI_API_KEY` no ambiente, usa a IA; sem, sai com dados de exemplo. Detalhes em [cli/README.md](cli/README.md).
 
 Para testar a CLI daqui: `npm run build:cli && node cli/dist/bin.js --help`. Para publicar: `cd cli && npm publish` (depois do `build:cli`).
 
@@ -95,6 +138,7 @@ Requer Rust (rustup) e os pré-requisitos do Tauri 2.
 shared/        Regras do produto, usadas pela interface, servidor, desktop e CLI
   catalog.ts     apps, recursos e variáveis de ambiente
   content.ts     prompts, schemas zod, validação, nova tentativa e dados de exemplo
+  scan.ts        lê a foto do cardápio e confere os preços
   compose.ts     monta o projeto final a partir de templates/
   gemini.ts      cliente da API Gemini (REST) usado pelo servidor e pela CLI
   zip.ts         o .zip entregue (o mesmo que o CI testa)

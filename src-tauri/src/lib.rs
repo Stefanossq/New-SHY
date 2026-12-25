@@ -105,13 +105,26 @@ async fn test_api_key() -> Result<String, String> {
     Ok(format!("Chave válida. Conexão com {TEST_MODEL} funcionando."))
 }
 
+/// Foto do cardápio enviada junto com o prompt.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Photo {
+    mime_type: String,
+    base64: String,
+}
+
 /// Gera JSON estruturado: a interface manda prompt e schema, e valida a resposta.
 #[tauri::command]
-async fn gemini_generate_json(model: String, prompt: String, schema: Value) -> Result<Value, String> {
+async fn gemini_generate_json(model: String, prompt: String, schema: Value, photo: Option<Photo>) -> Result<Value, String> {
+    let mut parts = Vec::new();
+    if let Some(p) = photo {
+        parts.push(json!({ "inlineData": { "mimeType": p.mime_type, "data": p.base64 } }));
+    }
+    parts.push(json!({ "text": prompt }));
     let resp = gemini(
         &model,
         json!({
-            "contents": [{ "parts": [{ "text": prompt }] }],
+            "contents": [{ "parts": parts }],
             "generationConfig": { "responseMimeType": "application/json", "responseSchema": schema }
         }),
     )

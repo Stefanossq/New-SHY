@@ -11,6 +11,7 @@ import type { HealthResponse, StreamLine } from '../shared/api';
 import { planProject, refineStudio, runStudio, type AgentEvent, type Llm, type RefineResult, type Studio, type StudioResult } from '../shared/agents';
 import { APPS } from '../shared/catalog';
 import { AiValidationError, InputError, normalizeRequest, parseBrand, parseStoredCatalog, type Brand, type GenerationRequest, type Product } from '../shared/content';
+import { parsePhoto, scanPhoto } from '../shared/scan';
 import { generateImage, hasKey, imageModel, imagesEnabled, llm, textModel } from './gemini';
 
 try {
@@ -25,7 +26,9 @@ const PORT = Number(process.env.PORT) || 3000;
 
 const app = express();
 app.disable('x-powered-by');
-app.use(express.json({ limit: '64kb' }));
+// Só a rota da foto aceita corpo grande; ela é registrada mais abaixo, depois do limite de chamadas.
+const smallBody = express.json({ limit: '128kb' });
+app.use((req, res, next) => (req.path === '/api/scan' ? next() : smallBody(req, res, next)));
 
 /** Limite simples por IP para proteger a cota da chave Gemini. */
 const WINDOW_MS = 10 * 60 * 1000;
@@ -121,6 +124,7 @@ app.get('/api/health', (_req, res) => {
 });
 
 app.post('/api/plan', rateLimit(1), handle((body) => planProject(llm(), String(body.idea ?? ''))));
+app.post('/api/scan', rateLimit(2), express.json({ limit: '10mb' }), handle((body) => scanPhoto(llm(), parsePhoto(body.photo))));
 app.post(
   '/api/studio',
   rateLimit(8),

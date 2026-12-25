@@ -2,7 +2,8 @@
  * Cliente mínimo da API Gemini (REST, só `fetch`). Usado pelo servidor web e pela CLI;
  * o app desktop faz a mesma chamada em Rust. A orquestração e a validação ficam em shared/agents.ts.
  */
-import { FALLBACK_TEXT_MODELS, HEDGE_MS, TEXT_TIMEOUT_MS } from './config';
+import { FALLBACK_TEXT_MODELS, HEDGE_MS, PHOTO_HEDGE_MS, PHOTO_TIMEOUT_MS, TEXT_TIMEOUT_MS } from './config';
+import type { Photo } from './scan';
 import { AiValidationError, isTransientError, parseModelJson, productImagePrompt, type Brand, type GeminiSchema, type Product } from './content';
 import type { AppId } from './catalog';
 import type { GeneratedImage } from './api';
@@ -99,7 +100,7 @@ export const withFallback = <T>(
   });
 };
 
-export const geminiJson = (opts: GeminiOptions, prompt: string, schema: GeminiSchema): Promise<unknown> =>
+export const geminiJson = (opts: GeminiOptions, prompt: string, schema: GeminiSchema, photo?: Photo): Promise<unknown> =>
   withFallback(
     [opts.textModel, ...FALLBACK_TEXT_MODELS],
     async (model, signal) =>
@@ -108,12 +109,15 @@ export const geminiJson = (opts: GeminiOptions, prompt: string, schema: GeminiSc
           await callModel(
             { ...opts, signal },
             model,
-            { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', responseSchema: schema } },
-            TEXT_TIMEOUT_MS,
+            {
+              contents: [{ parts: [...(photo ? [{ inlineData: { mimeType: photo.mimeType, data: photo.base64 } }] : []), { text: prompt }] }],
+              generationConfig: { responseMimeType: 'application/json', responseSchema: schema },
+            },
+            photo ? PHOTO_TIMEOUT_MS : TEXT_TIMEOUT_MS,
           ),
         ),
       ),
-    { onFallback: opts.onFallback, signal: opts.signal },
+    { onFallback: opts.onFallback, signal: opts.signal, hedgeMs: photo ? PHOTO_HEDGE_MS : HEDGE_MS },
   );
 
 export const generateImage = async (opts: GeminiOptions, product: Product, brand: Brand, app: AppId): Promise<GeneratedImage> => {

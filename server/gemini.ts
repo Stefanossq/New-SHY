@@ -26,6 +26,6 @@ const options = (signal?: AbortSignal): gemini.GeminiOptions => {
 
 export const llm = (signal?: AbortSignal): Llm => {
   const opts = options(signal);
-  return { call: (prompt, schema) => gemini.geminiJson(opts, prompt, schema), signal };
+  return { call: (prompt, schema, photo) => gemini.geminiJson(opts, prompt, schema, photo), signal };
 };
 export const generateImage = (product: Product, brand: Brand, app: AppId) => gemini.generateImage(options(), product, brand, app);

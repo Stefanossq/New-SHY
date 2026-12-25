@@ -4,12 +4,13 @@
  * - Desktop: chama o backend Rust, que usa a chave guardada no cofre do Windows.
  * A equipe de agentes é a mesma nos dois casos (shared/agents.ts).
  */
-import { DEFAULT_IMAGE_MODEL, DEFAULT_TEXT_MODEL, FALLBACK_TEXT_MODELS } from '../../shared/config';
+import { DEFAULT_IMAGE_MODEL, DEFAULT_TEXT_MODEL, FALLBACK_TEXT_MODELS, HEDGE_MS, PHOTO_HEDGE_MS } from '../../shared/config';
 import type { GeneratedImage, HealthResponse, StreamLine } from '../../shared/api';
 import { guessPlan, planProject, refineStudio, runStudio, type AgentEvent, type Llm, type Plan, type RefineResult, type Studio, type StudioResult } from '../../shared/agents';
 import type { AppId } from '../../shared/catalog';
 import { productImagePrompt, type Brand, type GenerationRequest, type Product } from '../../shared/content';
 import { withFallback } from '../../shared/gemini';
+import { scanPhoto, type Photo, type PhotoScan } from '../../shared/scan';
 import { callDesktop, isDesktop } from './platform';
 
 export interface AiStatus {
@@ -51,11 +52,14 @@ export const getAiStatus = async (): Promise<AiStatus> => {
 
 // No desktop só a chamada HTTP é feita em Rust; a equipe de agentes roda aqui, com o mesmo código do servidor.
 const desktopLlm: Llm = {
-  call: (prompt, schema) =>
-    withFallback([DEFAULT_TEXT_MODEL, ...FALLBACK_TEXT_MODELS], (model) =>
-      callDesktop<unknown>('gemini_generate_json', { model, prompt, schema }).catch((err) => {
-        throw err instanceof Error ? err : new Error(String(err));
-      }),
+  call: (prompt, schema, photo) =>
+    withFallback(
+      [DEFAULT_TEXT_MODEL, ...FALLBACK_TEXT_MODELS],
+      (model) =>
+        callDesktop<unknown>('gemini_generate_json', { model, prompt, schema, photo }).catch((err) => {
+          throw err instanceof Error ? err : new Error(String(err));
+        }),
+      { hedgeMs: photo ? PHOTO_HEDGE_MS : HEDGE_MS },
     ),
 };
 
@@ -95,6 +99,9 @@ export const aiPlan = async (idea: string, ai: AiStatus | null): Promise<Plan> =
     return guessPlan(idea);
   }
 };
+
+/** Lê a foto do cardápio ou da tabela de preços. */
+export const aiScan = (photo: Photo): Promise<PhotoScan> => (isDesktop() ? scanPhoto(desktopLlm, photo) : post<PhotoScan>('/api/scan', { photo }));
 
 export const aiStudio = (request: GenerationRequest, emit: (e: AgentEvent) => void, signal?: AbortSignal): Promise<StudioResult> =>
   isDesktop() ? runStudio({ ...desktopLlm, signal }, request, emit) : postStream<StudioResult>('/api/studio', { request }, emit, signal);

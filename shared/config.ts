@@ -15,10 +15,19 @@ export const HEDGE_MS = 10_000;
 /** Tempo máximo de uma chamada de texto. */
 export const TEXT_TIMEOUT_MS = 45_000;
 
+/** Ler uma foto cheia de itens demora mais que escrever um texto. */
+export const PHOTO_HEDGE_MS = 25_000;
+export const PHOTO_TIMEOUT_MS = 90_000;
+
 /** Limites de entrada aceitos pelo gerador (protegem custo e prompt). */
 export const LIMITS = {
   businessName: 60,
   purpose: 600,
   instruction: 300,
+  /** Itens que a IA cria sozinha. */
   products: 8,
+  /** Itens lidos de uma foto do cliente. */
+  scanItems: 80,
+  /** Foto em base64 (cerca de 7 MB de arquivo). */
+  photoBase64: 9_500_000,
 } as const;

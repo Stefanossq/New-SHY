@@ -8,7 +8,7 @@ import { compose, slugify, type FileMap, type ProductImage } from '../../shared/
 import { artFor, artSvg } from '../../shared/art';
 import { paletteOf } from '../../shared/moods';
 import { extFromMime } from '../../shared/api';
-import { normalizeRequest, type Brand, type GenerationRequest, type Product } from '../../shared/content';
+import { normalizeRequest, type Brand, type Catalog, type GenerationRequest, type Product } from '../../shared/content';
 import { aiImage, aiRefine, aiStudio, type AiStatus } from './ai';
 import { TEMPLATE_SOURCE } from './templates';
 
@@ -20,6 +20,8 @@ export interface WizardInput {
   purpose: string;
   features: FeatureId[];
   useAI: boolean;
+  /** Itens lidos da foto do cliente. */
+  catalog?: Catalog;
 }
 
 export interface Project {
@@ -71,7 +73,8 @@ export const projectFiles = (project: Project): FileMap => {
 const takePhotos = async (project: Project, ai: AiStatus, onProgress: (message: string) => void): Promise<Project> => {
   const products = project.studio.catalog?.products ?? [];
   const missing = products.filter((p) => !project.photos[p.name]);
-  if (!ai.images || !missing.length) return project;
+  // Foto inventada de um prato que existe enganaria quem compra: a lista do cliente fica com as ilustrações.
+  if (project.input.catalog || !ai.images || !missing.length) return project;
   const photos = { ...project.photos };
   let done = 0;
   let failure = '';

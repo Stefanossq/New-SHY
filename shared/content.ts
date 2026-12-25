@@ -65,6 +65,8 @@ export interface GenerationRequest {
   app: AppId;
   businessName: string;
   purpose: string;
+  /** Itens do próprio cliente (lidos de uma foto). Com eles, a IA não inventa catálogo. */
+  catalog?: Catalog;
 }
 
 /** Erro causado pela entrada do usuário (vira HTTP 400 no servidor). */
@@ -168,7 +170,7 @@ export const CatalogSchema = z
   .transform(
     (c): Catalog => ({
       fields: c.fields,
-      products: c.products.slice(0, LIMITS.products).map(({ attributes, durationMinutes, art, ...p }) => {
+      products: c.products.slice(0, LIMITS.scanItems).map(({ attributes, durationMinutes, art, ...p }) => {
         const given = new Map(attributes.map((a) => [a.key, a.value]));
         return {
           ...p,
@@ -337,7 +339,8 @@ export const normalizeRequest = (req: GenerationRequest): GenerationRequest => {
   if (!req || !Object.hasOwn(APPS, req.app)) throw new InputError(`App desconhecido: ${req?.app}`);
   const purpose = clean(String(req.purpose ?? ''), LIMITS.purpose);
   if (purpose.length < 10) throw new InputError('Descreva o propósito do app com pelo menos 10 caracteres.');
-  return { app: req.app, businessName: clean(String(req.businessName ?? ''), LIMITS.businessName), purpose };
+  const catalog = req.catalog && APPS[req.app].catalog ? parseStoredCatalog(req.catalog) : undefined;
+  return { app: req.app, businessName: clean(String(req.businessName ?? ''), LIMITS.businessName), purpose, ...(catalog ? { catalog } : {}) };
 };
 
 export const productImagePrompt = (product: Product, brand: Brand, app: AppId = 'store'): string => {

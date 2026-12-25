@@ -19,6 +19,7 @@ import { DEFAULT_IMAGE_MODEL, DEFAULT_TEXT_MODEL } from '../../shared/config';
 import { extFromMime } from '../../shared/api';
 import { InputError, normalizeRequest, type Brand, type Catalog } from '../../shared/content';
 import { AGENTS, guessPlan, overallScore, planProject, runStudio, sampleStudio, type Llm, type Studio } from '../../shared/agents';
+import { PHOTO_TYPES, parsePhoto, scanPhoto, type PhotoScan } from '../../shared/scan';
 import * as gemini from '../../shared/gemini';
 
 declare const __CLI_VERSION__: string;
@@ -35,6 +36,7 @@ ${APP_LIST.map((a, i) => `  ${i ? '                    ' : '--app <modelo>      
                               (sem --app, ele é escolhido pela sua descrição)
   --name <nome>               nome do negócio (opcional; a IA sugere um)
   --purpose <texto>           para que serve o app, o negócio e o público
+  --photo <arquivo>           foto do cardápio ou da tabela de preços: os itens e preços vêm dela
   --payments                  incluir pagamentos com Stripe
   --assistant                 incluir atendente com IA no site (menu, booking e services)
   --no-ai                     não usar IA (dados de exemplo)
@@ -55,6 +57,7 @@ export interface CliOptions {
   app?: AppId;
   name?: string;
   purpose?: string;
+  photo?: string;
   payments?: boolean;
   assistant?: boolean;
   ai: boolean;
@@ -70,6 +73,7 @@ export const parseCli = (argv: string[]): CliOptions | 'help' | 'version' => {
       app: { type: 'string' },
       name: { type: 'string' },
       purpose: { type: 'string' },
+      photo: { type: 'string' },
       payments: { type: 'boolean' },
       assistant: { type: 'boolean' },
       'no-ai': { type: 'boolean' },
@@ -87,6 +91,7 @@ export const parseCli = (argv: string[]): CliOptions | 'help' | 'version' => {
     app: values.app as AppId | undefined,
     name: values.name,
     purpose: values.purpose,
+    photo: values.photo,
     payments: values.payments,
     assistant: values.assistant,
     ai: !values['no-ai'],
@@ -101,15 +106,17 @@ const fillInteractively = async (opts: CliOptions): Promise<CliOptions> => {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
     const filled = { ...opts };
-    if (!filled.purpose) filled.purpose = (await rl.question(`Conte a sua ideia (${APPS[filled.app ?? 'menu'].purposePlaceholder})\n> `)).trim();
-    if (!filled.app) {
-      const guess = guessPlan(filled.purpose);
+    // Com foto, o negócio e o app são lidos dela.
+    if (!filled.purpose && !filled.photo) filled.purpose = (await rl.question(`Conte a sua ideia (${APPS[filled.app ?? 'menu'].purposePlaceholder})\n> `)).trim();
+    if (!filled.app && !filled.photo) {
+      const guess = guessPlan(filled.purpose ?? '');
       out('Qual app você quer?');
       APP_LIST.forEach((a, i) => out(`  ${i + 1}) ${a.name} — ${a.tagline}`));
       const suggested = APP_LIST.findIndex((a) => a.id === guess.app) + 1;
       const answer = (await rl.question(`Número [${suggested}]: `)).trim() || String(suggested);
       filled.app = APP_LIST[Number(answer) - 1]?.id ?? guess.app;
     }
+    if (!filled.app) return filled;
     const app = APPS[filled.app];
     if (filled.name === undefined) filled.name = (await rl.question('Nome do negócio (Enter para a IA sugerir): ')).trim();
     for (const feature of app.features) {
@@ -119,6 +126,13 @@ const fillInteractively = async (opts: CliOptions): Promise<CliOptions> => {
   } finally {
     rl.close();
   }
+};
+
+const readPhotoFile = (file: string) => {
+  const ext = path.extname(file).slice(1).toLowerCase().replace('jpg', 'jpeg');
+  if (!PHOTO_TYPES.includes(`image/${ext}`)) throw new InputError('A foto precisa ser JPG, PNG, WebP ou HEIC.');
+  if (!fs.existsSync(file)) throw new InputError(`Não achei a foto ${file}.`);
+  return parsePhoto({ mimeType: `image/${ext}`, base64: fs.readFileSync(file).toString('base64') });
 };
 
 /** templates.json fica ao lado do bundle (gerado por scripts/build-cli.ts). */
@@ -153,6 +167,8 @@ export const run = async (opts: CliOptions, env = process.env, templates?: FileM
 
   const apiKey = env.GEMINI_API_KEY;
   const useAI = opts.ai && Boolean(apiKey);
+  const photo = opts.photo ? readPhotoFile(opts.photo) : null;
+  if (photo && !useAI) throw new InputError('Ler uma foto precisa de IA: defina GEMINI_API_KEY e não use --no-ai.');
   if (opts.ai && !apiKey) warn('GEMINI_API_KEY não definida: usando dados de exemplo.');
   const options: gemini.GeminiOptions | null = useAI
     ? {
@@ -162,16 +178,28 @@ export const run = async (opts: CliOptions, env = process.env, templates?: FileM
         onFallback: (model, reason) => warn(`usando ${model} (${reason.slice(0, 100)})`),
       }
     : null;
-  const llm: Llm | null = options && { call: (prompt, schema) => gemini.geminiJson(options, prompt, schema) };
+  const llm: Llm | null = options && { call: (prompt, schema, image) => gemini.geminiJson(options, prompt, schema, image) };
 
-  let appId = opts.app;
+  let scan: PhotoScan | null = null;
+  if (photo && llm) {
+    step('Lendo a foto');
+    scan = await scanPhoto(llm, photo);
+    step(`${scan.catalog.products.length} itens na foto:`);
+    for (const p of scan.catalog.products) out(`      ${p.name} — R$ ${p.price.toFixed(2).replace('.', ',')}`);
+    for (const d of scan.doubts) warn(`confira no papel o preço de ${d.name}: li ${[...new Set(d.prices)].map((p) => `R$ ${p.toFixed(2).replace('.', ',')}`).join(' e depois ')}${d.prices.length > 1 ? '' : ' só em uma das leituras'}`);
+    if (!scan.checked) warn('não consegui fazer a segunda leitura; confira todos os preços');
+    if (scan.unpriced.length) warn(`sem preço legível, ficaram de fora: ${scan.unpriced.join(', ')}`);
+  }
+
+  let appId = opts.app ?? scan?.app;
+  if (scan && !APPS[appId!].catalog) throw new InputError(`O app ${appId} não tem catálogo para receber os itens da foto.`);
   if (!appId) {
     const plan = (llm && (await planProject(llm, opts.purpose ?? '').catch(() => null))) || guessPlan(opts.purpose ?? '');
     appId = plan.app;
     step(`${APPS[appId].name}: ${plan.reason}`);
   }
   const app = APPS[appId];
-  const request = normalizeRequest({ app: appId, businessName: opts.name ?? '', purpose: opts.purpose ?? '' });
+  const request = normalizeRequest({ app: appId, businessName: opts.name ?? scan?.businessName ?? '', purpose: opts.purpose || scan?.purpose || '', catalog: scan?.catalog });
   const features = app.features.filter((f) => opts[f]);
 
   let studio: Studio = sampleStudio(request);
@@ -187,7 +215,8 @@ export const run = async (opts: CliOptions, env = process.env, templates?: FileM
 
   const images: ProductImage[] = [];
   for (const product of catalog?.products ?? []) {
-    if (options && opts.images) {
+    // Os itens da foto existem de verdade: imagem inventada enganaria quem compra.
+    if (options && opts.images && !scan) {
       try {
         const img = await gemini.generateImage(options, product, brand, appId);
         images.push({ ext: extFromMime(img.mimeType), content: { base64: img.base64 } });

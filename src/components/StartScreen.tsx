@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from 'react';
-import { ArrowRight, BriefcaseBusiness, CalendarCheck, Loader2, Newspaper, Plane, ShoppingBag, UtensilsCrossed } from 'lucide-react';
+import { useRef, useState, type FormEvent } from 'react';
+import { ArrowRight, BriefcaseBusiness, CalendarCheck, Camera, Loader2, Newspaper, Plane, ShoppingBag, UtensilsCrossed } from 'lucide-react';
 import { APP_LIST, type AppId } from '../../shared/catalog';
 import { LIMITS } from '../../shared/config';
-import { Button } from './ui';
+import { Button, Notice } from './ui';
 
 export const APP_ICONS: Record<AppId, typeof Plane> = {
   store: ShoppingBag,
@@ -19,14 +19,20 @@ const EXAMPLES = [
   'Fotógrafa de casamentos no litoral que quer receber pedidos de orçamento',
 ];
 
-export default function StartScreen({ idea, busy, onIdea, onSubmit, onPick }: {
+export default function StartScreen({ idea, busy, scanning, canScan, scanError, onIdea, onSubmit, onPhoto, onPick }: {
   idea: string;
   busy: boolean;
+  /** Lendo a foto enviada. */
+  scanning: boolean;
+  canScan: boolean;
+  scanError: string | null;
   onIdea: (idea: string) => void;
   onSubmit: () => void;
+  onPhoto: (file: File) => void;
   onPick: (app: AppId) => void;
 }) {
   const [touched, setTouched] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
   const short = idea.trim().length < 10;
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
@@ -37,13 +43,34 @@ export default function StartScreen({ idea, busy, onIdea, onSubmit, onPick }: {
     <div className="space-y-20">
       <section className="grid items-center gap-8 pt-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)]">
         <div>
-          <h1 className="gp-title text-5xl sm:text-7xl">Conte a ideia.<br />O gato monta o app.</h1>
+          <h1 className="gp-title text-5xl sm:text-6xl">Fotografe o cardápio.<br />Saia com o app.</h1>
           <p className="mt-5 max-w-[52ch] text-xl text-cream-2">
-            Uma equipe de agentes de IA cria marca, textos e catálogo, critica o próprio trabalho e entrega o código completo, com login, banco e painel.
+            O gato lê os itens e os preços do papel e entrega um app de pedidos com login, banco e painel. O código é seu.
           </p>
+          <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3">
+            <input
+              ref={picker}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+              className="hidden"
+              aria-label="Foto do cardápio ou da tabela de preços"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = ''; // permite escolher a mesma foto de novo
+                if (file) onPhoto(file);
+              }}
+            />
+            <Button type="button" disabled={busy || !canScan} onClick={() => picker.current?.click()}>
+              {scanning ? <><Loader2 className="h-5 w-5 animate-spin" /> Lendo a foto…</> : <><Camera className="h-5 w-5" /> Usar uma foto do cardápio</>}
+            </Button>
+            <p className="max-w-[34ch] text-lg leading-snug text-cream-2" role="status">
+              {scanning ? 'Copiando itens e preços. Leva até um minuto.' : canScan ? 'Ou da tabela de preços. Pode ser escrita à mão.' : 'Ler fotos precisa da IA ligada.'}
+            </p>
+          </div>
+          {scanError && <div className="mt-4" role="alert"><Notice tone="error">{scanError}</Notice></div>}
           <form onSubmit={submit} className="gp-frame mt-8">
             <div className="gp-card p-4">
-              <label htmlFor="idea" className="gp-title text-2xl">Qual é o negócio, e para quem?</label>
+              <label htmlFor="idea" className="gp-title text-2xl">Sem foto? Conte qual é o negócio</label>
               <textarea
                 id="idea"
                 rows={3}
@@ -61,12 +88,12 @@ export default function StartScreen({ idea, busy, onIdea, onSubmit, onPick }: {
                   {touched && short ? 'Escreva pelo menos uma frase sobre o negócio.' : 'Uma ou duas frases já bastam.'}
                 </p>
                 <Button type="submit" disabled={busy} className="!bg-ink !text-cream !shadow-none">
-                  {busy ? <><Loader2 className="h-5 w-5 animate-spin" /> Escolhendo o app…</> : <>Montar meu app <ArrowRight className="h-5 w-5" /></>}
+                  {busy && !scanning ? <><Loader2 className="h-5 w-5 animate-spin" /> Escolhendo o app…</> : <>Montar meu app <ArrowRight className="h-5 w-5" /></>}
                 </Button>
               </div>
             </div>
           </form>
-          <ul className="mt-5 flex flex-wrap gap-2" aria-label="Exemplos de ideias">
+          <ul className="mt-6 flex flex-wrap gap-2" aria-label="Exemplos de ideias">
             {EXAMPLES.map((ex) => (
               <li key={ex}>
                 <button type="button" disabled={busy} onClick={() => onIdea(ex)} className="rounded-full border-2 border-line px-4 py-1.5 text-left text-base text-cream-2 transition hover:border-cream-2">

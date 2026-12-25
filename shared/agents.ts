@@ -35,6 +35,7 @@ import {
   type GenerationRequest,
 } from './content';
 import { MOODS, MOOD_IDS } from './moods';
+import type { Photo } from './scan';
 
 export type AgentId = 'strategist' | 'writer' | 'curator' | 'critic';
 export type CreatorId = 'writer' | 'curator';
@@ -83,8 +84,8 @@ export interface StudioResult extends Studio {
 }
 
 export interface Llm {
-  /** Chama o modelo e devolve o JSON já convertido (sem validar). */
-  call: (prompt: string, schema: GeminiSchema) => Promise<unknown>;
+  /** Chama o modelo, com uma foto se houver, e devolve o JSON já convertido (sem validar). */
+  call: (prompt: string, schema: GeminiSchema, photo?: Photo) => Promise<unknown>;
   wait?: (ms: number) => Promise<void>;
   /** Interrompe entre chamadas (ex.: o cliente fechou a página). */
   signal?: AbortSignal;
@@ -181,6 +182,7 @@ const context = (req: GenerationRequest) =>
     `Projeto: ${APPS[req.app].name} — ${APPS[req.app].tagline}.`,
     `Descrição do cliente: """${req.purpose}"""`,
     req.businessName ? `Nome do negócio (use exatamente): "${req.businessName}".` : '',
+    req.catalog ? `O que o negócio vende (lista do próprio cliente): ${req.catalog.products.map((p) => p.name).join(', ').slice(0, 1500)}.` : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -212,10 +214,12 @@ const writerPrompt = (req: GenerationRequest, brief: Brief) =>
     HOUSE_RULES,
   ].join('\n');
 
-const curatorPrompt = (req: GenerationRequest, brief: Brief, count: number) => {
+const curatorPrompt = (req: GenerationRequest, brief: Brief, count: number, revising: boolean) => {
   const def = APPS[req.app].catalog!;
   return [
-    `Você é o curador. Monte o catálogo inicial: ${count} ${def.many}, com nomes e descrições próprios deste negócio.`,
+    revising
+      ? `Você é o curador. Revise o catálogo de ${count} ${def.many}. Devolva a lista completa e copie sem alterar tudo o que os pontos abaixo não pedem para mudar, preços inclusive.`
+      : `Você é o curador. Monte o catálogo inicial: ${count} ${def.many}, com nomes e descrições próprios deste negócio.`,
     context(req),
     briefText(brief),
     def.hint,
@@ -236,6 +240,7 @@ const criticPrompt = (req: GenerationRequest, s: Studio) =>
     `Material:\n${JSON.stringify({ brand: s.brand, catalog: s.catalog })}`,
     'Notas: 5 é mediano, 7 é bom, 9 é excepcional. Só aponte problemas que mudariam a decisão de um cliente, endereçados a quem deve corrigir (writer = textos, curator = catálogo).',
     'O visual é o da casa e já foi verificado; não comente cores nem layout. Não peça informações que o cliente não forneceu.',
+    req.catalog ? 'Os itens, descrições e preços vieram da lista do cliente e não mudam: avalie só os textos do site.' : '',
   ].join('\n');
 
 const revisionNote = (previous: unknown, notes: string[]) =>
@@ -271,9 +276,12 @@ const createWith = async (llm: Llm, id: CreatorId, req: GenerationRequest, s: St
     const text = await ask(llm, prompt, WRITER_JSON, (raw) => parseWith(WriterSchema, raw), retry);
     return { studio: { ...s, brand: { ...s.brand, ...text } }, message: `“${text.copy.heroTitle}”` };
   }
-  const count = CATALOG_COUNT[req.app] ?? 4;
-  const prompt = curatorPrompt(req, brief, count) + (notes.length ? revisionNote(s.catalog, notes) : '');
-  const catalog = await ask(llm, prompt, CATALOG_SCHEMA, parseCatalog, retry);
+  const revising = notes.length > 0 && Boolean(s.catalog);
+  const count = revising ? s.catalog!.products.length : (CATALOG_COUNT[req.app] ?? 4);
+  const prompt = curatorPrompt(req, brief, count, revising) + (notes.length ? revisionNote(s.catalog, notes) : '');
+  const made = await ask(llm, prompt, CATALOG_SCHEMA, parseCatalog, retry);
+  // Sozinha, a IA cria poucos itens; numa revisão vale o tamanho da lista do cliente.
+  const catalog = revising ? made : { ...made, products: made.products.slice(0, LIMITS.products) };
   const extra = catalog.fields.length ? `, com ${catalog.fields.map((f) => f.label.toLowerCase()).join(', ')}` : '';
   return { studio: { ...s, catalog }, message: `${catalog.products.length} ${APPS[req.app].catalog!.many}${extra}` };
 };
@@ -334,7 +342,7 @@ export const sampleStudio = (req: GenerationRequest): Studio => {
   return {
     brief: { name: brand.name, audience: '', tone: '', positioning: '', contentPlan: '' },
     brand,
-    catalog: APPS[req.app].catalog ? sampleCatalog(req.app) : undefined,
+    catalog: APPS[req.app].catalog ? (req.catalog ?? sampleCatalog(req.app)) : undefined,
   };
 };
 
@@ -359,7 +367,9 @@ export const runStudio = async (llm: Llm, req: GenerationRequest, emit: Emit = (
     emit({ agent: 'strategist', status: 'failed', message: 'Sem briefing desta vez; a equipe segue pela sua descrição' });
   }
 
-  const creators = creatorsFor(req.app);
+  // Com a lista do cliente em mãos ninguém inventa itens, e o crítico não pode mandar trocá-los.
+  const creators = creatorsFor(req.app).filter((c) => c !== 'curator' || !req.catalog);
+  if (req.catalog && studio.catalog) emit({ agent: 'curator', status: 'done', message: `${studio.catalog.products.length} ${APPS[req.app].catalog!.many} da sua foto, com os seus preços` });
   const first = await runCreators(llm, req, studio, creators.map((agent) => ({ agent, notes: [] })), emit);
   studio = first.studio;
   for (const f of first.failures) {

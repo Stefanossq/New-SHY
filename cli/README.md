@@ -6,6 +6,14 @@ O Gato Pingado pelo terminal. Gera um app full-stack pronto para rodar: **Next.j
 npx create-gato-pingado minha-loja --app store --purpose "Loja de cafés especiais torrados no sul de Minas" --payments
 ```
 
+A partir da foto de um cardápio ou tabela de preços (precisa de `GEMINI_API_KEY`):
+
+```bash
+npx create-gato-pingado lanches --photo cardapio.jpg
+```
+
+Os itens e preços vêm do papel, lidos duas vezes. O que ficar em dúvida aparece no terminal para você conferir.
+
 Sem opções, ele pergunta o que falta:
 
 ```bash
@@ -45,6 +53,7 @@ Opcional: `GEMINI_MODEL` (texto) e `GEMINI_IMAGE_MODEL` (fotos, com `--images`).
 --app <modelo>              store, menu, booking, services, blog ou travel (sem ele, a descrição decide)
 --name <nome>               nome do negócio (opcional)
 --purpose <texto>           para que serve o app
+--photo <arquivo>           foto do cardápio ou da tabela de preços
 --payments                  incluir pagamentos com Stripe
 --assistant                 incluir atendente com IA (menu, booking, services)
 --no-ai                     não usar IA

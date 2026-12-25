@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyRound, RotateCcw } from 'lucide-react';
 import { APPS, type AppId } from '../shared/catalog';
-import { aiPlan, getAiStatus, type AiStatus } from './lib/ai';
+import { aiPlan, aiScan, getAiStatus, type AiStatus } from './lib/ai';
 import { createProject, GENERATOR_VERSION, type Project, type WizardInput } from './lib/generate';
+import { readPhoto } from './lib/photo';
 import { isDesktop } from './lib/platform';
 import ApiKeyModal from './components/ApiKeyModal';
 import PlanScreen from './components/PlanScreen';
+import type { ScanInfo } from './components/ScanReview';
 import StartScreen from './components/StartScreen';
 import StudioScreen from './components/StudioScreen';
 import { reduceTeam, type TeamState } from './components/Team';
@@ -20,6 +22,9 @@ export default function App() {
   const [input, setInput] = useState<WizardInput>(EMPTY);
   const [reason, setReason] = useState('');
   const [planning, setPlanning] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [scan, setScan] = useState<ScanInfo | null>(null);
   const [ai, setAi] = useState<AiStatus | null>(null);
   const [team, setTeam] = useState<TeamState>({});
   const [progress, setProgress] = useState('');
@@ -41,10 +46,26 @@ export default function App() {
     setScreen('plan');
   };
 
+  const planFromPhoto = async (file: File) => {
+    setScanning(true);
+    setScanError(null);
+    try {
+      const photo = await readPhoto(file);
+      const { reason: read, unpriced, doubts, checked, ...plan } = await aiScan(photo);
+      setInput((prev) => ({ ...prev, ...plan, useAI: true }));
+      setScan({ unpriced, doubts, checked, photoUrl: photo.mimeType.startsWith('image/he') ? '' : `data:${photo.mimeType};base64,${photo.base64}` });
+      setReason(read);
+      setScreen('plan');
+    } catch (err) {
+      setScanError(err instanceof Error ? err.message : String(err));
+    }
+    setScanning(false);
+  };
+
   const planFromIdea = async () => {
     setPlanning(true);
     const plan = await aiPlan(input.purpose, ai);
-    setInput((prev) => ({ ...prev, app: plan.app, features: plan.features, businessName: plan.businessName }));
+    setInput((prev) => ({ ...prev, app: plan.app, features: plan.features, businessName: plan.businessName, catalog: undefined }));
     setReason(plan.reason);
     setPlanning(false);
     setScreen('plan');
@@ -107,10 +128,10 @@ export default function App() {
 
       <main className="mx-auto w-full max-w-[1320px] flex-1 px-4 pt-4 pb-16 sm:px-8">
         {screen === 'start' && (
-          <StartScreen idea={input.purpose} busy={planning} onIdea={(purpose) => setInput((prev) => ({ ...prev, purpose }))} onSubmit={planFromIdea} onPick={pickApp} />
+          <StartScreen idea={input.purpose} busy={planning || scanning} scanning={scanning} canScan={Boolean(ai?.available)} scanError={scanError} onPhoto={planFromPhoto} onIdea={(purpose) => setInput((prev) => ({ ...prev, purpose }))} onSubmit={planFromIdea} onPick={pickApp} />
         )}
         {screen === 'plan' && (
-          <PlanScreen input={input} reason={reason} ai={ai} onChange={(patch) => setInput((prev) => ({ ...prev, ...patch }))} onApp={pickApp} onBack={() => setScreen('start')} onGenerate={generate} />
+          <PlanScreen input={input} scan={scan} onScan={setScan} reason={reason} ai={ai} onChange={(patch) => setInput((prev) => ({ ...prev, ...patch }))} onApp={pickApp} onBack={() => setScreen('start')} onGenerate={generate} />
         )}
         {screen === 'studio' && <StudioScreen app={input.app} team={team} progress={progress} error={error} onCancel={cancel} onRetry={generate} />}
         {screen === 'workspace' && project && ai && <Workspace initial={project} ai={ai} />}

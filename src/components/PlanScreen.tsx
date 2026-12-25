@@ -3,6 +3,7 @@ import { APPS, APP_LIST, FEATURES, type AppId, type FeatureId } from '../../shar
 import { LIMITS } from '../../shared/config';
 import type { AiStatus } from '../lib/ai';
 import type { WizardInput } from '../lib/generate';
+import ScanReview, { type ScanInfo } from './ScanReview';
 import { APP_ICONS } from './StartScreen';
 import { Button, Notice, ScreenTitle } from './ui';
 
@@ -26,22 +27,27 @@ const Toggle = ({ icon: Icon, title, children, checked, disabled, onChange }: {
   </label>
 );
 
-export default function PlanScreen({ input, reason, ai, onChange, onApp, onBack, onGenerate }: {
+export default function PlanScreen({ input, reason, scan, ai, onChange, onScan, onApp, onBack, onGenerate }: {
   input: WizardInput;
   /** Por que este app foi escolhido (vazio quando a pessoa escolheu o modelo). */
   reason: string;
+  /** Leitura da foto enviada, se houve uma. */
+  scan: ScanInfo | null;
   ai: AiStatus | null;
   onChange: (patch: Partial<WizardInput>) => void;
+  onScan: (scan: ScanInfo) => void;
   onApp: (app: AppId) => void;
   onBack: () => void;
   onGenerate: () => void;
 }) {
   const app = APPS[input.app];
   const valid = input.purpose.trim().length >= 10;
+  const doubts = input.catalog && app.catalog ? (scan?.doubts.length ?? 0) : 0;
   const team = input.useAI && Boolean(ai?.available);
   const toggle = (id: FeatureId, on: boolean) => onChange({ features: on ? [...input.features, id] : input.features.filter((f) => f !== id) });
   return (
-    <section className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+    <section className="grid grid-cols-[minmax(0,1fr)] gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      {input.catalog && app.catalog && scan && <ScanReview catalog={input.catalog} info={scan} onChange={(catalog) => onChange({ catalog })} onInfo={onScan} />}
       <div>
         <ScreenTitle sub={reason || app.tagline}>{app.name}</ScreenTitle>
         <p className="mt-5 text-lg text-cream-2">{app.description}</p>
@@ -72,14 +78,15 @@ export default function PlanScreen({ input, reason, ai, onChange, onApp, onBack,
             </Toggle>
           ))}
           <Toggle icon={Sparkles} title="Equipe de agentes" checked={team} disabled={!ai?.available} onChange={(useAI) => onChange({ useAI })}>
-            {app.catalog ? `Cria marca, textos e ${app.catalog.many} para o seu negócio.` : 'Cria marca e textos para o seu negócio.'} Sem ela, o projeto sai com dados de exemplo.
+            {input.catalog && app.catalog ? 'Cria marca e textos em volta dos itens da sua foto.' : app.catalog ? `Cria marca, textos e ${app.catalog.many} para o seu negócio.` : 'Cria marca e textos para o seu negócio.'} {input.catalog && app.catalog ? 'Sem ela, os textos saem de exemplo.' : 'Sem ela, o projeto sai com dados de exemplo.'}
           </Toggle>
         </div>
         {ai && !ai.available && <div className="mt-5"><Notice tone="warning">IA indisponível: {ai.reason}</Notice></div>}
         <div className="mt-8 flex flex-wrap gap-4">
           <Button variant="ghost" onClick={onBack}>Voltar</Button>
-          <Button onClick={onGenerate} disabled={!ai || !valid}>{team ? 'Chamar a equipe' : 'Montar com exemplos'}</Button>
+          <Button onClick={onGenerate} disabled={!ai || !valid || doubts > 0}>{team ? 'Chamar a equipe' : 'Montar com exemplos'}</Button>
         </div>
+        {doubts > 0 && <p className="mt-3 text-lg text-warn">Falta confirmar {doubts === 1 ? 'um preço' : `${doubts} preços`} da foto.</p>}
         {!valid && <p className="mt-3 text-lg text-warn">Descreva o negócio em pelo menos uma frase para continuar.</p>}
       </div>
     </section>
