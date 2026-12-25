@@ -64,7 +64,7 @@ const desktopLlm: Llm = {
 };
 
 /** Lê a resposta NDJSON do servidor: eventos dos agentes e, no fim, o resultado. */
-export const readStream = async <T extends StudioResult | RefineResult>(res: Response, emit: (e: AgentEvent) => void): Promise<T> => {
+const readStream = async <T extends StudioResult | RefineResult>(res: Response, emit: (e: AgentEvent) => void): Promise<T> => {
   if (!res.ok || !res.body) {
     const data = await res.json().catch(() => ({}));
     throw new Error(data.error || `Erro HTTP ${res.status}`);

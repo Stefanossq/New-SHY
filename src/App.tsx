@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { KeyRound, RotateCcw } from 'lucide-react';
 import { APPS, type AppId } from '../shared/catalog';
 import { aiPlan, aiScan, getAiStatus, type AiStatus } from './lib/ai';
@@ -11,7 +11,10 @@ import type { ScanInfo } from './components/ScanReview';
 import StartScreen from './components/StartScreen';
 import StudioScreen from './components/StudioScreen';
 import { reduceTeam, type TeamState } from './components/Team';
-import Workspace from './components/Workspace';
+
+// A tela final traz os templates e o visualizador de código: só é baixada quando a pessoa segue para o plano.
+const loadWorkspace = () => import('./components/Workspace');
+const Workspace = lazy(loadWorkspace);
 
 type Screen = 'start' | 'plan' | 'studio' | 'workspace';
 
@@ -38,6 +41,8 @@ export default function App() {
   // Com chaves: no Chrome atual scrollTo devolve uma Promise, que o React tomaria por função de limpeza.
   useEffect(() => {
     window.scrollTo(0, 0);
+    // Se a rede falhar aqui, o carregamento se repete ao abrir a tela.
+    if (screen === 'plan') loadWorkspace().catch(() => {});
   }, [screen]);
 
   const pickApp = (app: AppId) => {
@@ -134,7 +139,11 @@ export default function App() {
           <PlanScreen input={input} scan={scan} onScan={setScan} reason={reason} ai={ai} onChange={(patch) => setInput((prev) => ({ ...prev, ...patch }))} onApp={pickApp} onBack={() => setScreen('start')} onGenerate={generate} />
         )}
         {screen === 'studio' && <StudioScreen app={input.app} team={team} progress={progress} error={error} onCancel={cancel} onRetry={generate} />}
-        {screen === 'workspace' && project && ai && <Workspace initial={project} ai={ai} />}
+        {screen === 'workspace' && project && ai && (
+          <Suspense fallback={<p className="text-xl text-cream-2" role="status">Abrindo o seu projeto…</p>}>
+            <Workspace initial={project} ai={ai} />
+          </Suspense>
+        )}
       </main>
 
       <footer className="py-6 text-center text-base text-muted">Gato Pingado {GENERATOR_VERSION}. O código gerado é seu.</footer>

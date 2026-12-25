@@ -1,16 +1,15 @@
 /**
  * Um projeto na interface: o que o cliente pediu + o que a equipe criou + as imagens.
- * Os arquivos são sempre derivados disso por `projectFiles`, então prévia, edição e zip nunca divergem.
+ * Os arquivos são sempre derivados disso por `projectFiles` (files.ts), então prévia, edição e zip nunca divergem.
  */
-import { APPS, type AppId, type FeatureId } from '../../shared/catalog';
+import type { AppId, FeatureId } from '../../shared/catalog';
 import { sampleStudio, type AgentEvent, type Studio } from '../../shared/agents';
-import { compose, slugify, type FileMap, type ProductImage } from '../../shared/compose';
+import type { ProductImage } from '../../shared/compose';
 import { artFor, artSvg } from '../../shared/art';
 import { paletteOf } from '../../shared/moods';
 import { extFromMime } from '../../shared/api';
 import { normalizeRequest, type Brand, type Catalog, type GenerationRequest, type Product } from '../../shared/content';
 import { aiImage, aiRefine, aiStudio, type AiStatus } from './ai';
-import { TEMPLATE_SOURCE } from './templates';
 
 export const GENERATOR_VERSION: string = __APP_VERSION__;
 
@@ -35,7 +34,7 @@ export interface Project {
 
 const requestOf = (input: WizardInput): GenerationRequest => normalizeRequest(input);
 
-const imageOf = (project: Project, product: Product): ProductImage => {
+export const imageOf = (project: Project, product: Product): ProductImage => {
   const photo = project.photos[product.name];
   if (photo) return { ext: extFromMime(photo.mimeType), content: { base64: photo.base64 } };
   const index = project.studio.catalog?.products.indexOf(product) ?? 0;
@@ -47,26 +46,6 @@ export const imageUrl = (project: Project, product: Product): string => {
   const photo = project.photos[product.name];
   if (photo) return `data:${photo.mimeType};base64,${photo.base64}`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(imageOf(project, product).content as string)}`;
-};
-
-export const projectSlug = (project: Project) => slugify(project.studio.brand.name, APPS[project.input.app].defaultSlug);
-
-export const projectFiles = (project: Project): FileMap => {
-  const { studio, input } = project;
-  return compose(
-    {
-      app: input.app,
-      features: input.features,
-      slug: projectSlug(project),
-      brand: studio.brand,
-      products: studio.catalog?.products,
-      productFields: studio.catalog?.fields,
-      productImages: studio.catalog?.products.map((p) => imageOf(project, p)),
-      contentSource: project.contentSource,
-      generatorVersion: GENERATOR_VERSION,
-    },
-    TEMPLATE_SOURCE,
-  );
 };
 
 /** Fotografa os itens que ainda não têm foto, dois por vez. */

@@ -8,10 +8,6 @@ export const Button = ({
   <button {...props} className={`${variant === 'primary' ? 'btn-cream' : 'btn-ghost'} ${className}`} />
 );
 
-export const Card = ({ children, className = '' }: { children: ReactNode; className?: string }) => (
-  <div className={`gp-panel p-6 ${className}`}>{children}</div>
-);
-
 export const Notice = ({ tone = 'info', children }: { tone?: 'info' | 'warning' | 'error'; children: ReactNode }) => {
   const styles = {
     info: 'border-lav/60 bg-lav/10 text-cream',
